@@ -134,6 +134,19 @@ class TrackingBrowserTest(unittest.TestCase):
         page.locator("#account-submit").click()
         page.wait_for_url(self.base + "/")
 
+    def sign_in_rider(self):
+        with self.app.app_context():
+            existing = db.session.scalar(db.select(User).where(User.email == "rider@example.com"))
+            if existing is None:
+                rider = User(name="Test Rider", email="rider@example.com", role="EMPLOYEE", address="Home")
+                rider.set_password(self.password)
+                db.session.add(rider)
+                db.session.flush()
+                db.session.add(Employee(user_id=rider.id, shuttle_route_id=self.route, pickup_location_id=self.hub))
+                db.session.commit()
+        self.sign_in(self.rider, "rider@example.com")
+        self.rider.goto(f"{self.base}/?hub={self.hub}")
+
     def sign_in_driver(self):
         self.sign_in(self.driver, "driver@example.com")
         self.driver.goto(self.base + "/driver/tracking")
@@ -218,6 +231,7 @@ class TrackingBrowserTest(unittest.TestCase):
 
     def test_driver_retries_after_losing_the_start_response(self):
         from playwright.sync_api import expect
+        self.sign_in_rider()
         self.sign_in_driver()
         self.device.set_geolocation(gps(TRANSFER))
         starts = []
@@ -250,6 +264,7 @@ class TrackingBrowserTest(unittest.TestCase):
 
     def test_driver_gps_updates_selected_hub_eta_and_marker(self):
         from playwright.sync_api import expect
+        self.sign_in_rider()
         expect(self.row).to_contain_text(re.compile("position unavailable", re.I))
         self.check_marker(None)
         self.sign_in_driver()

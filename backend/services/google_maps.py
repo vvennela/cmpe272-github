@@ -77,7 +77,7 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
         body["optimizeWaypointOrder"] = True
         fields += ",routes.optimizedIntermediateWaypointIndex"
     if leg_durations:
-        fields += ",routes.legs.duration"
+        fields = "routes.legs.duration"
     if steps:
         body.update(languageCode="en-US", units="METRIC")
         fields += ",routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.travelMode,routes.legs.steps.staticDuration"

@@ -206,3 +206,96 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
             self.assertEqual(geocoded.status_code, 201)
             self.assertAlmostEqual(geocoded.json["location"]["latitude"], 37.7929, places=4)
             mock_geo.assert_called_once()
+
+    def test_fleet_coordinates_and_employee_pii_authorization(self):
+        with self.app.app_context():
+            other = User(
+                name="Other Employee",
+                address="999 Secret Ln, San Jose, CA",
+                email="other@example.com",
+                role="EMPLOYEE",
+            )
+            other.set_password("Other employee passphrase!")
+            db.session.add(other)
+            db.session.commit()
+            other_id = other.id
+
+        csrf = self.login_as("admin@example.com", "Admin long passphrase!")
+        headers = {"X-CSRF-Token": csrf}
+        hub = self.client.post("/api/admin/locations", json={
+            "type": "BUS_STOP", "name": "Test Hub", "address": "1 Hub Way",
+            "latitude": 37.37, "longitude": -122.03,
+        }, headers=headers).json["location"]
+        shuttle = self.client.post("/api/admin/shuttles", json={
+            "name": "Fleet-1", "capacity": 10, "latitude": 37.36, "longitude": -122.02,
+        }, headers=headers).json["shuttle"]
+        route = self.client.post("/api/admin/routes", json={
+            "name": "Private Route", "shuttleId": shuttle["id"], "driverUserId": self.driver_id,
+            "pickupLocationId": hub["id"], "departureTime": "08:00", "arrivalTime": "08:30",
+            "routeType": "SHUTTLE",
+        }, headers=headers).json["route"]
+        self.client.patch(
+            f"/api/admin/employees/{other_id}",
+            json={"pickupLocationId": hub["id"], "shuttleRouteId": route["id"]},
+            headers=headers,
+        )
+
+        # Admins can see shuttle coordinates and employee PII/assignments.
+        self.assertEqual(self.client.get("/api/map/shuttles").status_code, 200)
+        admin_roster = self.client.get("/api/admin/employees").json["employees"]
+        other_rec = next(item for item in admin_roster if item["userId"] == other_id)
+        self.assertEqual(other_rec["address"], "999 Secret Ln, San Jose, CA")
+        self.assertEqual(other_rec["shuttleRouteId"], route["id"])
+
+        # Anonymous callers are rejected from fleet coordinates and all employee PII/admin routes.
+        with self.client.session_transaction() as sess:
+            sess.clear()
+        self.assertEqual(self.client.get("/api/map/shuttles").status_code, 401)
+        for path in (
+            "/api/admin/employees",
+            f"/api/admin/employees/{other_id}",
+            "/api/admin/monitoring",
+            "/api/admin/routes",
+            "/api/admin/fleet-plans/inputs",
+            "/api/employee/profile",
+        ):
+            self.assertEqual(self.client.get(path).status_code, 401)
+
+        # Public network endpoint exposes aggregate counts only, never employee PII or assignments.
+        network_json = self.client.get("/api/map/network").data.decode()
+        self.assertNotIn("999 Secret Ln", network_json)
+        self.assertNotIn("other@example.com", network_json)
+        self.assertNotIn("Other Employee", network_json)
+
+        # Employees and drivers can view shuttle coordinates, but cannot view employee PII or assignments.
+        for email, pw in (
+            ("eva@example.com", "Employee long passphrase!"),
+            ("driver@example.com", "Driver long passphrase!"),
+        ):
+            role_csrf = self.login_as(email, pw)
+            self.assertEqual(self.client.get("/api/map/shuttles").status_code, 200)
+            self.assertEqual(self.client.get("/api/admin/employees").status_code, 403)
+            self.assertEqual(self.client.get(f"/api/admin/employees/{other_id}").status_code, 403)
+            self.assertEqual(
+                self.client.patch(
+                    f"/api/admin/employees/{other_id}",
+                    json={"address": "Tampered"},
+                    headers={"X-CSRF-Token": role_csrf},
+                ).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.delete(
+                    f"/api/admin/employees/{other_id}",
+                    headers={"X-CSRF-Token": role_csrf},
+                ).status_code,
+                403,
+            )
+            self.assertEqual(self.client.get("/api/admin/fleet-plans/inputs").status_code, 403)
+
+        # Signed-in employee profile returns only their own info, never another employee's.
+        self.login_as("eva@example.com", "Employee long passphrase!")
+        eva_profile = self.client.get("/api/employee/profile").json
+        self.assertEqual(eva_profile["home"]["address"], "3 Home St")
+        self.assertIsNone(eva_profile["assignedRoute"])
+        self.assertNotIn("999 Secret Ln", str(eva_profile))

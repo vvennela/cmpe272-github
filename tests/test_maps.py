@@ -13,6 +13,7 @@ class MapEndpointsTest(unittest.TestCase):
     def setUp(self):
         self.app = create_app({
             "TESTING": True,
+            "SECRET_KEY": "maps-test-secret",
             "SQLALCHEMY_DATABASE_URI": "sqlite://",
             "GOOGLE_MAPS_API_KEY": "test-only",
         })
@@ -20,10 +21,12 @@ class MapEndpointsTest(unittest.TestCase):
         with self.app.app_context(), db.engine.begin() as connection:
             self.addCleanup(db.engine.dispose)
             for statement in (
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, address TEXT, latitude REAL, longitude REAL, password_hash TEXT, email TEXT, role TEXT, is_active BOOLEAN DEFAULT TRUE)",
                 "CREATE TABLE pickup_locations (id INTEGER, name TEXT, address TEXT, latitude REAL, longitude REAL, type TEXT DEFAULT 'BUS_STOP', is_active BOOLEAN DEFAULT TRUE)",
                 "CREATE TABLE shuttles (id INTEGER, latitude REAL, longitude REAL, is_active BOOLEAN DEFAULT TRUE, tracking_route_id INTEGER, tracking_started_at TEXT, last_stop_order INTEGER, last_stop_at TEXT, last_updated_at TEXT)",
                 "CREATE TABLE shuttle_routes (id INTEGER, shuttle_id INTEGER, pickup_location_id INTEGER, is_active BOOLEAN DEFAULT TRUE, departure_time TEXT DEFAULT '07:30:00')",
                 "CREATE TABLE route_stops (id INTEGER, shuttle_route_id INTEGER, name TEXT, latitude REAL, longitude REAL, stop_order INTEGER, pickup_location_id INTEGER, arrival_time TEXT, departure_time TEXT)",
+                "INSERT INTO users (id,name,address,password_hash,email,role,is_active) VALUES (1,'Rider','1 Main','hash','rider@example.com','EMPLOYEE',TRUE)",
                 "INSERT INTO pickup_locations (id,name,address,latitude,longitude) VALUES (1,'Hub','Hub Rd',37,-122),(2,'Other','Main St',38,-120)",
                 "INSERT INTO shuttles (id,latitude,longitude) VALUES (3,36,-121)",
                 "INSERT INTO shuttle_routes (id,shuttle_id,pickup_location_id) VALUES (4,3,1),(5,3,2)",
@@ -120,6 +123,10 @@ class MapEndpointsTest(unittest.TestCase):
         for address in (None, "", "x" * 501):
             self.assertEqual(self.client.post("/api/map/hubs/nearest", json={"address": address}).status_code, 400)
 
+    def sign_in(self, user_id=1):
+        with self.client.session_transaction() as session:
+            session["user_id"] = user_id
+
     def update_tracking(self, *queries):
         with self.app.app_context(), db.engine.begin() as connection:
             for query in queries:
@@ -162,6 +169,8 @@ class MapEndpointsTest(unittest.TestCase):
             "UPDATE route_stops SET pickup_location_id=2 WHERE id=11",
             "UPDATE route_stops SET arrival_time='07:37', departure_time='07:40' WHERE id=10",
         )
+        self.assertEqual(self.client.get("/api/map/shuttles").status_code, 401)
+        self.sign_in()
         for path in ("/api/map/routes/4/eta?hubId=2", "/api/map/shuttles"):
             reply = self.pickup_eta(now, path).json
             self.assertEqual((reply.get("shuttles") or [reply])[0]["status"], "unavailable")
@@ -273,6 +282,8 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(route["id"], "4")
         self.assertEqual((route["capacity"], route["riders"]), (24, 1))
         self.assertEqual([stop["name"] for stop in route["stops"]], ["A", "B", "Office"])
+        self.assertEqual(self.client.get("/api/map/shuttles").status_code, 401)
+        self.sign_in()
         self.assertEqual(self.client.get("/api/map/shuttles").json["shuttles"][0]["id"], "3")
 
     def test_directions_modes_and_empty_results(self):

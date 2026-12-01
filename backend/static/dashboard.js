@@ -315,6 +315,10 @@
   }
 
   function showPosition(element, shuttle, route) {
+    if ($('commute-panel')?.dataset.authenticated !== 'true') {
+      element.textContent = 'Log in to view live shuttle position.';
+      return 'unavailable';
+    }
     const onRoute = shuttle?.routeId === route.id;
     const status = onRoute && !tracking.feedFailed ? shuttle.status : 'unavailable';
     const label = {live: 'Live position', stale: 'Stale position', unavailable: 'Position unavailable'};
@@ -383,6 +387,11 @@
 
   async function readPositions() {
     const requestId = ++tracking.positionRequest;
+    if ($('commute-panel')?.dataset.authenticated !== 'true') {
+      state.shuttles = [];
+      tracking.feedFailed = false;
+      return;
+    }
     try {
       const data = await request('/api/map/shuttles');
       if (requestId !== tracking.positionRequest) return;

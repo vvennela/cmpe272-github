@@ -9,6 +9,7 @@ from werkzeug.exceptions import BadGateway, BadRequest, HTTPException, NotFound,
 
 from backend.database import db
 from backend.repositories.route_repository import route_rows
+from backend.routes.auth import login_required
 from backend.services import google_maps, shuttle_tracking
 
 
@@ -76,6 +77,7 @@ def network():
 
 
 @maps_api.get("/shuttles")
+@login_required
 def shuttles():
     vehicles = rows("""
         SELECT s.id, s.latitude, s.longitude, s.last_updated_at, s.tracking_started_at,

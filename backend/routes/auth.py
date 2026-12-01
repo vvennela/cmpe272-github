@@ -118,7 +118,10 @@ def load_user():
     g.user = None
     # APIs that don't use identity shouldn't require an account-table query.
     user_id = session.get("user_id")
-    if user_id is not None and not request.path.startswith(("/static/", "/api/map/")):
+    if user_id is not None and (
+        request.path == "/api/map/shuttles"
+        or not request.path.startswith(("/static/", "/api/map/"))
+    ):
         try:
             if type(user_id) is int:
                 g.user = db.session.get(User, user_id)
