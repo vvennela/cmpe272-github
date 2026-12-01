@@ -509,7 +509,14 @@
       assignBox.replaceChildren();
       if (profile.assignedHub || profile.assignedRoute) {
         if (profile.assignedHub) assignBox.append(text('p', `Assigned pickup hub: ${profile.assignedHub.name} (${profile.assignedHub.address})`));
-        if (profile.assignedRoute) assignBox.append(text('p', `Assigned route: ${profile.assignedRoute.name} (${profile.assignedRoute.departureTime}–${profile.assignedRoute.arrivalTime}) · ${profile.assignedRoute.availableSeats} seats available`));
+        if (profile.assignedRoute) {
+          const route = profile.assignedRoute;
+          assignBox.append(text('p', `Assigned route: ${route.name} · ${route.shuttleName || 'Shuttle ' + route.shuttleId}`));
+          const departure = route.pickupDepartureTime ? time(route.pickupDepartureTime) : 'Time unavailable';
+          assignBox.append(text('p', `Your pickup departure: ${departure}`));
+          assignBox.append(text('p', `Expected office arrival: ${time(route.arrivalTime)}${route.destinationName ? ' · ' + route.destinationName : ''}`));
+          assignBox.append(text('p', `${route.availableSeats} seats available`));
+        }
       } else {
         assignBox.append(text('p', 'No shuttle route assigned yet. Explore nearby pickup hubs below or plan a commute.'));
       }

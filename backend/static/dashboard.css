@@ -53,3 +53,31 @@ body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--font-b
 .picker-map{height:260px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--tint);z-index:0}
 .picker-coords{margin:0;font-family:var(--font-data);font-size:12px;color:var(--muted)}
 @media(max-width:760px){.picker-map{height:220px}}
+
+#fleet-planning fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.fleet-fields, .fleet-rosters { display: grid; gap: 16px; margin: 16px 0; }
+.fleet-fields { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.fleet-rosters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); }
+#fleet-planning legend { font-weight: 650; }
+#fleet-planning label { font-size: 13px; }
+#fleet-planning select, #fleet-planning input:not([type=checkbox]):not([type=radio]) {
+  display: block; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--ink); background: var(--surface); font: inherit;
+}
+#fleet-planning input[type=checkbox], #fleet-planning input[type=radio] { width: auto; accent-color: var(--brand); }
+.fleet-list { max-height: 235px; overflow: auto; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; }
+.fleet-list-row { display: grid; grid-template-columns: minmax(0, 1fr) 8rem; align-items: center; gap: 8px; padding: 5px 0; }
+.fleet-list-row + .fleet-list-row { border-top: 1px solid var(--line); }
+.fleet-list-row label { margin: 0; overflow-wrap: anywhere; }
+.fleet-list-row input:disabled { opacity: .55; }
+#fleet-status { color: var(--muted); }
+#fleet-planning .small { min-height: 0; }
+#fleet-results h3 { margin: 18px 0 6px; }
+#fleet-options { display: grid; gap: 12px; margin: 12px 0; }
+.fleet-option { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.fleet-option:has(input:checked) { border-color: var(--brand); }
+.fleet-option label { margin: 0; font-weight: 700; }
+.fleet-metrics { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 10px 0; }
+.fleet-metrics dt { color: var(--muted); font-size: 12px; }
+.fleet-metrics dd { margin: 0; font-weight: 650; }
+#fleet-publish { margin-top: 10px; }

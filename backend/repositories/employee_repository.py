@@ -1,11 +1,13 @@
 from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
+from werkzeug.exceptions import BadRequest
 
 from backend.database import db
 from backend.models.Employee import Employee
 from backend.models.Route import ShuttleRoute
 from backend.models.User import User
 from backend.models.relationships import employee_load_options
+from backend.services.fleet_capacity import check_assignment_capacity, lock_fleet_writes
 
 
 def list_employees(*, search=None, include_inactive=True):
@@ -53,7 +55,13 @@ def get_or_create_employee(user_id):
 
 
 def assign_employee(user_id, *, pickup_location_id=None, shuttle_route_id=None):
+    lock_fleet_writes()
     employee = get_or_create_employee(user_id)
+    if shuttle_route_id is not None:
+        route = db.session.get(ShuttleRoute, shuttle_route_id)
+        if route is None:
+            raise BadRequest("Selected shuttle route does not exist.")
+        check_assignment_capacity(route, employee)
     employee.pickup_location_id = pickup_location_id
     employee.shuttle_route_id = shuttle_route_id
     db.session.flush()

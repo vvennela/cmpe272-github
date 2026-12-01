@@ -44,7 +44,8 @@ def network():
     routes = {}
     for row in rows("""
         SELECT r.id, r.shuttle_id, r.pickup_location_id, r.departure_time, r.arrival_time,
-               s.capacity, (SELECT COUNT(*) FROM employees e WHERE e.shuttle_route_id = r.id) AS riders,
+               CASE WHEN r.seat_limit < s.capacity THEN r.seat_limit ELSE s.capacity END AS capacity,
+               (SELECT COUNT(*) FROM employees e WHERE e.shuttle_route_id = r.id) AS riders,
                t.id AS stop_id, t.name, t.latitude, t.longitude
         FROM shuttle_routes r
         JOIN shuttles s ON s.id = r.shuttle_id

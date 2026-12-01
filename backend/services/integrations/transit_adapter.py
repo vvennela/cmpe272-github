@@ -38,7 +38,7 @@ def _parse_duration_minutes(duration_str):
         return None
 
 
-def _estimate_segment(mode, origin, destination, origin_name, destination_name):
+def estimate_segment(mode, origin, destination, origin_name, destination_name):
     """Fallback straight-line estimate when external routing API is unavailable."""
     km = distance_km(origin, destination)
     # Conservative urban speeds: walk 4.5 km/h, bus/transit 22 km/h, drive 40 km/h.
@@ -70,7 +70,7 @@ def route_segment(mode, origin, destination, *, origin_name="Origin", destinatio
     except (HTTPException, OSError) as exc:
         if not allow_estimate:
             raise
-        seg = _estimate_segment(mode, origin, destination, origin_name, destination_name)
+        seg = estimate_segment(mode, origin, destination, origin_name, destination_name)
         desc = getattr(exc, "description", None) or "Routing provider unavailable."
         seg.warning = f"{desc} Using distance-based estimate."
         return seg
