@@ -1,4 +1,4 @@
-"""Employee signup, login, logout, and role-based access decorators."""
+"""User login, logout, and role-based access decorators."""
 from functools import wraps
 import hmac
 import secrets
@@ -9,16 +9,14 @@ from flask import (
 )
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import Forbidden
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend.database import db
 from backend.models import User
 from backend.repositories import user_repository
-from backend.services.validation import (
-    ADDRESS_MAX, EMAIL_MAX, NAME_MAX, PASSWORD_MAX, PASSWORD_MIN, clean_text, normalize_email, valid_password,
-)
+from backend.services.validation import EMAIL_MAX, PASSWORD_MAX, normalize_email
 
 
 auth = Blueprint("auth", __name__)
@@ -27,6 +25,7 @@ limiter = Limiter(key_func=get_remote_address, default_limits=[])
 DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(32), method="scrypt")
 
 
+# Return the active session's CSRF token, generating one on first access.
 def csrf_token():
     if not current_app.secret_key:
         return ""
@@ -35,6 +34,7 @@ def csrf_token():
     return session["csrf_token"]
 
 
+# Return True when the caller prefers JSON or targets an /api/ endpoint.
 def wants_json():
     return request.accept_mimetypes.best == "application/json" or request.path.startswith("/api/")
 
@@ -64,6 +64,7 @@ def require_csrf():
 
 def login_required(view):
     """Require an active authenticated user session."""
+    # Enforce authenticated session presence before invoking the protected view.
     @wraps(view)
     def wrapped(*args, **kwargs):
         if g.user is None:
@@ -79,7 +80,9 @@ def roles_required(*roles):
     """Require an active authenticated user holding one of the allowed roles."""
     allowed = set(roles)
 
+    # Bind the allowed role set around the decorated view function.
     def decorator(view):
+        # Reject unauthenticated or unauthorized callers before running the protected view.
         @wraps(view)
         def wrapped(*args, **kwargs):
             if g.user is None:
@@ -103,16 +106,17 @@ def roles_required(*roles):
     return decorator
 
 
-def account_page(mode, errors=None, message=None, status=200):
+# Render the login template or return structured field errors for JSON callers.
+def account_page(mode="login", errors=None, message=None, status=200):
     errors = errors or {}
     if request.method == "POST" and wants_json():
         return jsonify(error=message or "Check the highlighted fields.", errors=errors), status
-    values = {key: request.form.get(key, "")[:limit] for key, limit in
-              (("name", NAME_MAX), ("email", EMAIL_MAX), ("address", ADDRESS_MAX))}
-    return render_template("account.html", mode=mode, errors=errors,
+    values = {"email": request.form.get("email", "")[:EMAIL_MAX]}
+    return render_template("account.html", mode="login", errors=errors,
                            message=message, values=values), status
 
 
+# Establish a permanent authenticated session after login and redirect to dashboard.
 def signed_in(user):
     session.clear()
     session["user_id"] = user.id
@@ -123,12 +127,16 @@ def signed_in(user):
     return redirect(url_for("dashboard"), code=303)
 
 
+# Populate flask.g.user from the session cookie for pages and identity-aware APIs.
 @auth.before_app_request
 def load_user():
     g.user = None
     # APIs that don't use identity shouldn't require an account-table query.
     user_id = session.get("user_id")
-    if user_id is not None and not request.path.startswith(("/static/", "/api/map/")):
+    if user_id is not None and (
+        request.path == "/api/map/shuttles"
+        or not request.path.startswith(("/static/", "/api/map/"))
+    ):
         try:
             if type(user_id) is int:
                 g.user = db.session.get(User, user_id)
@@ -141,11 +149,13 @@ def load_user():
             g.account_unavailable = True
 
 
+# Expose current_user and csrf_token helpers to all Jinja templates.
 @auth.app_context_processor
 def account_context():
     return {"current_user": getattr(g, "user", None), "csrf_token": csrf_token}
 
 
+# Reject auth POSTs missing a server secret key or valid CSRF form token.
 @auth.before_request
 def protect_account_requests():
     if not current_app.secret_key:
@@ -155,18 +165,18 @@ def protect_account_requests():
         supplied = request.form.get("csrf_token", "")
         expected = session.get("csrf_token", "")
         if not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
-            mode = "signup" if request.endpoint == "auth.signup" else "login"
-            return account_page(mode, message="Your session expired. Reload this page and try again.", status=403)
+            return account_page("login", message="Your session expired. Reload this page and try again.", status=403)
 
 
+# Roll back failed DB operations during auth requests and show a safe error page.
 @auth.errorhandler(SQLAlchemyError)
 def account_database_error(error):
     db.session.rollback()
     current_app.logger.error("Account database unavailable (%s)", type(error).__name__)
-    mode = "signup" if request.endpoint == "auth.signup" else "login"
-    return account_page(mode, message="Accounts are temporarily unavailable. Try again shortly.", status=503)
+    return account_page("login", message="Accounts are temporarily unavailable. Try again shortly.", status=503)
 
 
+# Handle oversized auth POST payloads (HTTP 413) with a user-friendly message.
 @auth.errorhandler(413)
 def body_too_large(error):
     if wants_json():
@@ -174,13 +184,13 @@ def body_too_large(error):
     return render_template("account.html", mode="login", errors={}, values={}, message="The form is too large. Shorten your entries and try again."), 413
 
 
+# Handle rate-limited login requests (HTTP 429).
 @auth.errorhandler(429)
 def too_many_requests(error):
-    mode = "signup" if request.endpoint == "auth.signup" else "login"
-    response = account_page(mode, message="Too many attempts. Wait a minute, then try again.", status=429)
-    return response
+    return account_page("login", message="Too many attempts. Wait a minute, then try again.", status=429)
 
 
+# Disable browser/proxy caching and MIME sniffing on auth responses.
 @auth.after_request
 def no_account_cache(response):
     response.headers["Cache-Control"] = "no-store"
@@ -188,41 +198,7 @@ def no_account_cache(response):
     return response
 
 
-@auth.route("/signup", methods=["GET", "POST"])
-@limiter.limit("5 per minute", methods=["POST"])
-def signup():
-    if g.user:
-        return redirect(url_for("dashboard"))
-    if request.method == "GET":
-        return account_page("signup")
-    errors = {}
-    name = clean_text(request.form.get("name"), NAME_MAX)
-    address = clean_text(request.form.get("address"), ADDRESS_MAX)
-    if name is None:
-        errors["name"] = f"Enter your name using {NAME_MAX} characters or fewer."
-    if address is None:
-        errors["address"] = f"Enter your address using {ADDRESS_MAX} characters or fewer."
-    try:
-        email = normalize_email(request.form.get("email", ""))
-    except ValueError:
-        email = None
-        errors["email"] = "Enter a valid email address."
-    password = request.form.get("password", "")
-    if not valid_password(password):
-        errors["password"] = f"Use a password between {PASSWORD_MIN} and {PASSWORD_MAX} characters."
-    if password != request.form.get("confirm_password", ""):
-        errors["confirm_password"] = "The passwords must match."
-    if errors:
-        return account_page("signup", errors=errors, status=400)
-    try:
-        user = user_repository.create_employee_account(name=name, address=address, email=email, password=password)
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()
-        return account_page("signup", errors={"email": "This email cannot be registered. Try logging in instead."}, status=409)
-    return signed_in(user)
-
-
+# Render the login form or authenticate an existing active user with constant-time check.
 @auth.route("/login", methods=["GET", "POST"])
 @limiter.limit("5 per minute", methods=["POST"])
 def login():
@@ -251,6 +227,7 @@ def login():
     return signed_in(user)
 
 
+# Clear the user session cookie and return JSON redirect or HTTP redirect to dashboard.
 @auth.post("/logout")
 def logout():
     session.clear()

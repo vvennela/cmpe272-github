@@ -1,3 +1,4 @@
+<!-- Shared top navigation bar across dashboard, admin, driver GPS, and auth pages -->
 <header class="topbar">
   <a class="brand" href="{{ url_for('dashboard') }}" aria-label="ShuttleScope home"><img src="{{ url_for('static', filename='assets/logo-icon.svg') }}" class="brand-icon" aria-hidden="true"><span>ShuttleScope</span></a>
   <nav class="primary-nav" aria-label="Primary navigation">
@@ -17,8 +18,8 @@
       <button type="submit" class="button secondary compact">Log out</button>
     </form>
     {% else %}
-    <a href="{{ url_for('auth.login') }}" class="account-login">Log in</a>
-    <a href="{{ url_for('auth.signup') }}" class="button primary compact">Create account</a>
+    <!-- Public portal exposes login only; accounts are provisioned by administrators. -->
+    <a href="{{ url_for('auth.login') }}" class="button primary compact">Log in</a>
     {% endif %}
   </div>
 </header>

@@ -70,6 +70,7 @@ def nearest_stations(coords, *, max_distance_km=25.0, limit=3):
     return ranked[:limit]
 
 
+# Fetch scheduled BART trip options from the BART JSON schedule API for a station pair.
 def _query_bart_schedule_api(orig_code, dest_code, api_key, target, time_mode):
     if has_request_context() and g.get("bart_unavailable"):
         return None
@@ -106,10 +107,12 @@ def _query_bart_schedule_api(orig_code, dest_code, api_key, target, time_mode):
         conn.close()
 
 
+# Parse BART API date/time fields into a naive local datetime.
 def _bart_datetime(record, end):
     return datetime.strptime(record[f"@{end}TimeDate"] + " " + record[f"@{end}TimeMin"], "%m/%d/%Y %I:%M %p")
 
 
+# Validate and normalize a BART schedule trip record into departure, arrival, and leg instructions.
 def _read_trip(trip, origin, destination):
     if trip.get("@origin") != origin or trip.get("@destination") != destination:
         raise ValueError("Different station pair")

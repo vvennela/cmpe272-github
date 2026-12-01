@@ -18,6 +18,7 @@ PLACE_TYPES = {
 
 
 def google_post(host, path, body, fields, result_key):
+    """Send a field-masked POST request to Google Maps Platform and normalize error status codes."""
     key = current_app.config["GOOGLE_MAPS_API_KEY"]
     if not key:
         raise ServiceUnavailable("Google Maps is not configured.")
@@ -66,12 +67,14 @@ def google_post(host, path, body, fields, result_key):
     return items
 
 
+# Format an address string or {lat, lng} dict into a Google Routes waypoint object.
 def waypoint(position):
     if isinstance(position, str):
         return {"address": position}
     return {"location": {"latLng": {"latitude": position["lat"], "longitude": position["lng"]}}}
 
 
+# Call the Google Routes computeRoutes API for walking, cycling, transit, or driving.
 def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimize=False,
                    alternatives=False, steps=False, arrival_time=None, transit_modes=(), departure_time=None,
                    leg_durations=False):
@@ -94,13 +97,14 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
         body["optimizeWaypointOrder"] = True
         fields += ",routes.optimizedIntermediateWaypointIndex"
     if leg_durations:
-        fields += ",routes.legs.duration"
+        fields = "routes.legs.duration"
     if steps:
         body.update(languageCode="en-US", units="METRIC")
         fields += ",routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.travelMode,routes.legs.steps.staticDuration"
     return google_post("routes.googleapis.com", "/directions/v2:computeRoutes", body, fields, "routes")
 
 
+# Resolve a street address via Google Places Text Search into coordinates and formatted address.
 def geocode_address(address):
     if not isinstance(address, str) or not address.strip():
         raise ValueError("Address must be a non-empty string.")
@@ -116,6 +120,9 @@ def geocode_address(address):
     latitude, longitude = location.get("latitude"), location.get("longitude")
     if type(latitude) not in (int, float) or type(longitude) not in (int, float):
         return None
+    if latitude is None or longitude is None:
+        raise ValueError("Latitude and longitude are required.")
+
     if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
         return None
     return {
@@ -143,6 +150,7 @@ def resolve_coordinates(address, lat_raw, lng_raw):
     return (geo["lat"], geo["lng"]) if geo else (None, None)
 
 
+# Query Google Places Nearby Search for parking, transit, cafes, or restaurants within 1 km.
 def nearby_places(center, category):
     body = {
         "includedTypes": PLACE_TYPES[category],

@@ -33,6 +33,7 @@ class NormalizedSegment:
     internal_transfers: int = 0
 
 
+# Parse a Google Routes duration string into rounded-up whole minutes (>= 1).
 def _parse_duration_minutes(duration_str):
     if not isinstance(duration_str, str) or not duration_str.endswith("s"):
         return None
@@ -69,6 +70,7 @@ def estimate_segment(mode, origin, destination, origin_name, destination_name):
     )
 
 
+# Parse a timezone-aware ISO-8601 transit timestamp and normalize to UTC.
 def _stop_time(value):
     if not isinstance(value, str):
         return None
@@ -79,6 +81,7 @@ def _stop_time(value):
     return instant.astimezone(timezone.utc) if instant.tzinfo else None
 
 
+# Extract bounded walking or access leg duration from a step's staticDuration string.
 def _walk_duration(step):
     value = step.get("staticDuration")
     if not isinstance(value, str) or not value.endswith("s"):
@@ -117,6 +120,7 @@ def _transit_bounds(steps):
     return (start, end + walking) if end is not None else None
 
 
+# Format a transit stop name paired with its localized Pacific departure/arrival clock.
 def _stop_label(stop, instant):
     name = (stop or {}).get("name")
     at = _stop_time(instant)

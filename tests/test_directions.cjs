@@ -5,7 +5,15 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'backend/templates/dashboard.html'), 'utf8');
-const script = fs.readFileSync(path.join(root, 'backend/static/dashboard.js'), 'utf8');
+const scripts = [
+  'backend/static/dashboard_core.js',
+  'backend/static/dashboard_map.js',
+  'backend/static/dashboard_directions.js',
+  'backend/static/dashboard_nearby.js',
+  'backend/static/dashboard_network.js',
+  'backend/static/dashboard_commute.js',
+  'backend/static/dashboard.js',
+].map((file) => fs.readFileSync(path.join(root, file), 'utf8'));
 const hub = { id: '1', name: 'Sunnyvale', address: 'Hub Road', type: 'BUS_STOP', position: {lat:37.3781,lng:-122.0307} };
 const other = { ...hub, id: '2', name: 'Berryessa' };
 const route = { duration:'600s', distanceMeters:1200, polyline:{encodedPolyline:'test-path'}, warnings:['Use sidewalks.'], legs:[{steps:[{navigationInstruction:{instructions:'Walk north.'}},{transitDetails:{transitLine:{nameShort:'22'},stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'}}}}]}] };
@@ -22,6 +30,8 @@ async function setup(t, directionsResponse, browserMap = false, authenticated = 
     if (url.endsWith('/network')) return {ok:true,json:async()=>({hubs:[hub,other],routes:[networkRoute]})};
     if (url.endsWith('/shuttles') && getShuttles) return {ok:true,json:async()=>({shuttles:getShuttles()})};
     if (url.endsWith('/shuttles')) return {ok:true,json:async()=>({shuttles:[{id:'5',status:'live',updatedAt:'2026-11-30T16:00:00Z',routeId:null,position:{lat:37.36,lng:-122.02}}]})};
+    if (url.endsWith('/arrival-alert')) return {ok:true,json:async()=>({alert:null})};
+    if (!directionsResponse && url.endsWith('/profile')) return {ok:true,json:async()=>({home:{},nearbyHubs:[]})};
     if (url.includes('/nearby')) return {ok:true,json:async()=>({places:[]})};
     return directionsResponse ? directionsResponse(url, options) : {ok:true,json:async()=>({routes:[route]})};
   };
@@ -44,7 +54,8 @@ async function setup(t, directionsResponse, browserMap = false, authenticated = 
     }};
   }
   if (browserMap === true) installGoogle();
-  w.eval(script); await tick(); await tick();
+  for (const code of scripts) w.eval(code);
+  await tick(); await tick();
   function submit(address = '1 Main St', mode = 'WALK') {
     $('directions-origin').value = address;
     w.document.querySelector(`input[value="${mode}"]`).checked = true;
@@ -154,7 +165,7 @@ test('instructions are text rather than executable HTML',async(t)=>{
 });
 
 test('network markers and scheduled stops use one shared Google map',async(t)=>{
-  const {maps,w}=await setup(t,null,true);
+  const {maps,w}=await setup(t,null,true,true);
   assert.equal(maps.instances.length,1);
   assert.equal(maps.instances[0].element.id,'map');
   assert.ok(maps.markers.some(marker=>marker.title==='Stop: Office'));
@@ -280,7 +291,15 @@ test('a late ETA for a previous GPS fix cannot overwrite a newer arrival', async
   let stamp = '2026-11-30T16:00:00Z';
   const pending = [];
   const vehicle = () => [{id: '5', routeId: '10', status: 'live', updatedAt: stamp, position: hub.position}];
-  const { $, w } = await setup(t, () => new Promise(resolve => pending.push(resolve)), true, false, vehicle);
+  const { $, w } = await setup(
+    t,
+    url => url.endsWith('/profile')
+      ? {ok: true, json: async () => ({home: {}, nearbyHubs: []})}
+      : new Promise(resolve => pending.push(resolve)),
+    true,
+    true,
+    vehicle,
+  );
   assert.equal(pending.length, 1);
   Object.defineProperty(w.document, 'hidden', {value: false});
   stamp = '2026-11-30T16:00:10Z';
@@ -338,4 +357,11 @@ test('split-flap board normalizes long slash-separated station names without mid
   const berryessaNode = w.document.querySelector('.svg-station[data-station*="Berryessa"]');
   berryessaNode.dispatchEvent(new w.Event('click', { bubbles: true }));
   assert.equal($('flap-board').dataset.current, 'BERRYESSA');
+});
+
+test('unauthenticated visitors do not fetch shuttle coordinates and see login prompt', async (t) => {
+  const { $, calls, maps } = await setup(t, null, true, false);
+  assert.equal(calls.filter(c => c.url.endsWith('/shuttles')).length, 0);
+  assert.equal(maps.markers.some(marker => marker.title.startsWith('Shuttle ')), false);
+  assert.match($('shuttle-tracking').textContent, /Log in to view live shuttle position/i);
 });

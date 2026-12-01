@@ -1,9 +1,11 @@
+// Interactive admin workflow for previewing, comparing, and publishing fleet-wide plans.
 export function initFleetPlanner({ api, el, onPublished }) {
   const $ = id => document.getElementById(id);
   const form = $('fleet-form');
   const inputs = $('fleet-inputs');
   const results = $('fleet-results');
   const status = $('fleet-status');
+
   let inputSnapshot = '';
   let generation = 0;
   let refreshNumber = 0;
@@ -11,6 +13,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
   let selection = null;
   let employees = new Map();
 
+  // Invalidate any rendered comparison when planning inputs change or reload.
   function clearPreview() {
     generation++;
     selection = null;
@@ -20,6 +23,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     $('fleet-demand').replaceChildren();
   }
 
+  // Render selectable roster checkboxes and arrival/seat inputs while preserving edits.
   function rosterList(target, items, vehicle) {
     const previous = new Map([...target.children].map(row => [
       row.dataset.id, { checked: row.querySelector('[type=checkbox]')?.checked, value: row.querySelector('[data-value]')?.value },
@@ -55,6 +59,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     if (!items.length) target.append(el('p', vehicle ? 'No active shuttles.' : 'No active employees.', 'muted'));
   }
 
+  // Reload active employees, shuttles, and offices and rebuild planner controls when changed.
   async function refreshInputs() {
     const number = ++refreshNumber;
     try {
@@ -84,6 +89,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     }
   }
 
+  // Collect selected riders, shuttles, overrides, and constraints into a planner API payload.
   function planningRequest() {
     const data = {
       employeeIds: [], shuttleIds: [], arrivalOverrides: {}, seatLimits: {},
@@ -107,6 +113,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     return data;
   }
 
+  // Render a titled bullet list in the demand summary section if entries exist.
   function demandList(heading, entries) {
     if (!entries.length) return;
     const list = el('ul');
@@ -114,6 +121,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     $('fleet-demand').append(el('h4', heading), list);
   }
 
+  // Build the radio selector that binds a candidate fleet plan to the Publish button.
   function planSelector(plan, request) {
     const label = el('label');
     const radio = document.createElement('input');
@@ -129,6 +137,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     return label;
   }
 
+  // Render summary metrics (served count, walk/ride/drive times) for a candidate plan.
   function renderMetrics(values) {
     const metrics = el('dl', null, 'fleet-metrics');
     for (const [name, value] of [
@@ -145,6 +154,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     return metrics;
   }
 
+  // Render expandable per-shuttle stops, rider assignments, and unassigned reasons.
   function renderRouteDetails(plan, destination) {
     const detail = el('details');
     detail.append(el('summary', 'Routes, pickup times and assignments'));
@@ -165,12 +175,14 @@ export function initFleetPlanner({ api, el, onPublished }) {
     return detail;
   }
 
+  // Assemble a selectable comparison card for a single optimizer plan option.
   function renderOption(plan, request, destination) {
     const card = el('article', null, 'fleet-option');
     card.append(planSelector(plan, request), renderMetrics(plan.metrics), renderRouteDetails(plan, destination));
     return card;
   }
 
+  // Render demand coverage insights and all optimizer plan cards returned from preview.
   function renderPreview(data, request) {
     demandList('Employees by nearest pickup hub', data.demand.hubs.map(hub =>
       hub.name + ' · ' + hub.count + ' employees' + (hub.underserved ? ' · ' + hub.underserved + ' beyond walking limit' : '')
@@ -188,6 +200,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
       ? 'Select a plan to publish.' : 'No riders can be served. See the reason next to each employee.';
   }
 
+  // Toggle busy state across planner form inputs and option radio buttons.
   function setBusy(value) {
     busy = value;
     inputs.disabled = value;

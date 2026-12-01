@@ -38,6 +38,7 @@ def check_assignment_capacity(route, employee):
         raise Conflict("This route has no remaining seats.")
 
 
+# Ensure a lower shuttle capacity never falls below riders already assigned to its routes.
 def check_shuttle_capacity(shuttle_id, capacity):
     over_limit = (
         db.select(Employee.shuttle_route_id)
@@ -53,6 +54,7 @@ def check_shuttle_capacity(shuttle_id, capacity):
 
 def daily_intervals(departure, arrival):
     """Return occupied half-open intervals, in microseconds since local midnight."""
+    # Convert a datetime.time value to integer microseconds since midnight.
     def micros(value):
         return ((value.hour * 60 + value.minute) * 60 + value.second) * 1_000_000 + value.microsecond
 
@@ -65,6 +67,7 @@ def daily_intervals(departure, arrival):
     return [(start, day), (0, end)] if end else [(start, day)]
 
 
+# Reject active route schedules that overlap any existing active route for the same shuttle.
 def check_route_schedule(parsed, existing=None):
     if not parsed["is_active"]:
         return

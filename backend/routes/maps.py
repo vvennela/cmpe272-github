@@ -8,6 +8,7 @@ from werkzeug.exceptions import BadGateway, BadRequest, HTTPException, NotFound,
 from backend.database import db
 from backend.repositories.route_repository import route_rows
 from backend.routes import json_body
+from backend.routes.auth import login_required
 from backend.services import google_maps, shuttle_tracking
 from backend.services.geo import distance_km
 
@@ -15,16 +16,19 @@ from backend.services.geo import distance_km
 maps_api = Blueprint("maps", __name__, url_prefix="/api/map")
 
 
+# Execute a parameterized SQL statement and return mapping rows.
 def rows(sql, **params):
     return db.session.execute(text(sql), params).mappings()
 
 
+# Extract a {lat, lng} float coordinate dict from a mapping row.
 def point(row):
     return {"lat": float(row["latitude"]), "lng": float(row["longitude"])}
 
 
 @maps_api.get("/network")
 def network():
+    """Return active pickup hubs, scheduled shuttle routes, and ordered stops."""
     hubs = [
         {
             "id": str(row["id"]), "name": row["name"], "type": row["type"],
@@ -69,7 +73,9 @@ def network():
     return {"hubs": hubs, "routes": list(routes.values())}
 
 
+# Return live and stale shuttle GPS positions for authenticated users only.
 @maps_api.get("/shuttles")
+@login_required
 def shuttles():
     vehicles = rows("""
         SELECT s.id, s.latitude, s.longitude, s.last_updated_at, s.tracking_started_at,
@@ -82,6 +88,7 @@ def shuttles():
     return {"shuttles": [shuttle_tracking.public_position(row, now) for row in vehicles]}, 200, {"Cache-Control": "no-store"}
 
 
+# Validate and extract numeric {lat, lng} coordinates within geographic bounds.
 def coordinates(value):
     if not isinstance(value, dict):
         raise BadRequest("Expected coordinates with lat and lng.")
@@ -92,6 +99,7 @@ def coordinates(value):
     return {"lat": value["lat"], "lng": value["lng"]}
 
 
+# Look up an active non-company pickup hub's {lat, lng} coordinates by ID.
 def hub_position(hub_id):
     hub = rows("SELECT latitude, longitude FROM pickup_locations WHERE is_active AND type <> 'COMPANY' AND id = :id", id=hub_id).first()
     if hub is None:
@@ -99,6 +107,7 @@ def hub_position(hub_id):
     return point(hub)
 
 
+# Geocode an address if given and return the nearest active pickup hub.
 @maps_api.post("/hubs/nearest")
 def nearest_hub():
     body = json_body()
@@ -122,6 +131,7 @@ def nearest_hub():
                        "formattedAddress": origin.get("formattedAddress") if "address" in body else None}}
 
 
+# Compute Google Routes step-by-step directions from an address/point to a pickup hub.
 @maps_api.post("/hubs/<int:hub_id>/directions")
 def pickup_directions(hub_id):
     body = json_body()
@@ -148,6 +158,7 @@ def pickup_directions(hub_id):
     return {"routes": google_maps.compute_routes(origin, destination, mode, steps=True, departure_time=departure)}
 
 
+# Fetch nearby parking, transit, cafes, or restaurants around a pickup hub.
 @maps_api.get("/hubs/<int:hub_id>/nearby")
 def nearby(hub_id):
     category = request.args.get("category", "parking")
@@ -158,6 +169,7 @@ def nearby(hub_id):
     return {"places": google_maps.nearby_places(position, category)}
 
 
+# Return the live pickup ETA of a shuttle route for a requested pickup hub.
 @maps_api.get("/routes/<int:route_id>/eta")
 def shuttle_eta(route_id):
     hub_id = request.args.get("hubId", type=int)
@@ -167,6 +179,8 @@ def shuttle_eta(route_id):
     return result, 200, {"Cache-Control": "no-store"}
 
 
+# Compute scheduled and waypoint-optimized road polylines for a multi-stop shuttle route.
+# Compute scheduled and waypoint-optimized road polylines for a multi-stop shuttle route.
 @maps_api.get("/routes/<int:route_id>/options")
 def route_options(route_id):
     records = route_rows("""

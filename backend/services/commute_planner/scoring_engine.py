@@ -6,6 +6,7 @@ class RankingStrategy(ABC):
 
     name = "fastest"
 
+    # Return the tuple used by sorted() to rank candidate itineraries under this strategy.
     @abstractmethod
     def sort_key(self, itinerary):
         raise NotImplementedError
@@ -14,6 +15,7 @@ class RankingStrategy(ABC):
 class FastestStrategy(RankingStrategy):
     name = "fastest"
 
+    # Prioritize lowest total travel duration, breaking ties by transfers then walk distance.
     def sort_key(self, itinerary):
         return (
             itinerary.total_duration_minutes,
@@ -25,6 +27,7 @@ class FastestStrategy(RankingStrategy):
 class FewestTransfersStrategy(RankingStrategy):
     name = "fewest_transfers"
 
+    # Prioritize fewest transfers, breaking ties by total duration then walk distance.
     def sort_key(self, itinerary):
         return (
             itinerary.transfer_count,
@@ -36,6 +39,7 @@ class FewestTransfersStrategy(RankingStrategy):
 class LeastWalkingStrategy(RankingStrategy):
     name = "least_walking"
 
+    # Prioritize shortest walking distance, breaking ties by total duration then transfers.
     def sort_key(self, itinerary):
         return (
             itinerary.walking_distance_meters,

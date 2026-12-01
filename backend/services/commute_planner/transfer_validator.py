@@ -25,6 +25,7 @@ def validate_transfer(arrival_time, next_departure_time, *, buffer_minutes=MIN_T
     return True, int(seconds // 60)
 
 
+# Check whether an itinerary satisfies an optional arrive_by or depart_at cutoff.
 def matches_time_constraint(itinerary_dep, itinerary_arr, *, target_time, time_mode):
     if target_time is None:
         return True

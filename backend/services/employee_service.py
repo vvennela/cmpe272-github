@@ -1,7 +1,8 @@
 from datetime import timedelta
 from math import ceil
 
-from werkzeug.exceptions import BadRequest, NotFound
+from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
 
 from backend.database import db
 from backend.repositories import (
@@ -9,6 +10,7 @@ from backend.repositories import (
     employee_repository,
     location_repository,
     route_repository,
+    user_repository,
 )
 from backend.services import google_maps
 from backend.services.fleet_capacity import lock_fleet_writes, seat_summary
@@ -16,11 +18,20 @@ from backend.services.geo import distance_km
 from backend.services.integrations.transit_adapter import estimate_segment
 from backend.services.serializers import serialize_company
 from backend.services.shuttle_tracking import get_pickup_eta, utc
-from backend.services.validation import ADDRESS_MAX, clean_text
+from backend.services.validation import (
+    ADDRESS_MAX,
+    NAME_MAX,
+    PASSWORD_MAX,
+    PASSWORD_MIN,
+    clean_text,
+    normalize_email,
+    valid_password,
+)
 
 ALERT_WINDOW_MINUTES = 5
 
 
+# Return float {lat, lng} coordinates from a model row, or None when unset.
 def _coords(row):
     if row.latitude is None or row.longitude is None:
         return None
@@ -104,8 +115,17 @@ def get_employee_dashboard_state(user):
         }
 
     return {
-        "home": {"address": user.address, "latitude": home["lat"] if home else None,
-                 "longitude": home["lng"] if home else None},
+        "user": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+        },
+        "home": {
+            "address": user.address,
+            "latitude": home["lat"] if home else None,
+            "longitude": home["lng"] if home else None,
+        },
         "company": serialize_company(company),
         "assignedHub": assigned_hub,
         "assignedRoute": assigned_route,
@@ -113,9 +133,10 @@ def get_employee_dashboard_state(user):
     }
 
 
-def update_home_address(user, data):
-    """Save an employee home address with supplied or geocoded coordinates."""
-    address = clean_text(data.get("address"), ADDRESS_MAX)
+# Validate, resolve coordinates, and apply a home address/coordinate update onto user.
+def _apply_home_address(user, data):
+    raw_address = data.get("address") if "address" in data else user.address
+    address = clean_text(raw_address, ADDRESS_MAX)
     if address is None:
         raise BadRequest(f"Enter a home address of {ADDRESS_MAX} characters or fewer.")
     try:
@@ -123,19 +144,27 @@ def update_home_address(user, data):
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
 
-    lock_fleet_writes()
     user.address = address
     # Never keep coordinates from a previous address: they would drive hub ranking and fleet plans.
     user.latitude = lat
     user.longitude = lng
+    return "Address saved, but coordinates could not be geocoded automatically." if lat is None else None
+
+
+# Save an employee home address with supplied or geocoded coordinates.
+def update_home_address(user, data):
+    """Save an employee home address and geocode or validate its coordinates."""
+    lock_fleet_writes()
+    geocode_warning = _apply_home_address(user, {**data, "address": data.get("address")})
     db.session.commit()
 
     payload = get_employee_dashboard_state(user)
-    if lat is None:
-        payload["warning"] = "Address saved, but coordinates could not be geocoded automatically."
+    if geocode_warning:
+        payload["warning"] = geocode_warning
     return payload
 
 
+# Alert only for the signed-in rider's own in-service route and active pickup hub.
 def arrival_alert(user, now):
     """Alert only for the signed-in rider's own in-service route and active pickup hub."""
     emp = employee_repository.get_employee_by_user_id(user.id)
@@ -172,3 +201,47 @@ def arrival_alert(user, now):
     if minutes > ALERT_WINDOW_MINUTES:
         return None
     return {**alert, "minutes": minutes, "reportedAt": reported.isoformat()}
+
+
+# Validate and save self-service updates to the signed-in user's name, email, password, or home address.
+def update_profile(user, data):
+    lock_fleet_writes()
+    if "name" in data:
+        name = clean_text(data.get("name"), NAME_MAX)
+        if name is None:
+            raise BadRequest(f"Enter a name using {NAME_MAX} characters or fewer.")
+        user.name = name
+
+    if "email" in data:
+        try:
+            email = normalize_email(data.get("email", ""))
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        existing = user_repository.get_by_email(email)
+        if existing is not None and existing.id != user.id:
+            raise Conflict("An account already uses this email address.")
+        user.email = email
+
+    new_password = data.get("newPassword")
+    if new_password is not None and new_password != "":
+        current_password = data.get("currentPassword")
+        if not isinstance(current_password, str) or not user.check_password(current_password):
+            raise Forbidden("Current password is incorrect.")
+        if not valid_password(new_password):
+            raise BadRequest(f"Password must be between {PASSWORD_MIN} and {PASSWORD_MAX} characters.")
+        user.set_password(new_password)
+
+    geocode_warning = None
+    if any(field in data for field in ("address", "latitude", "longitude")):
+        geocode_warning = _apply_home_address(user, data)
+
+    try:
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise Conflict("An account already uses this email address.") from exc
+
+    payload = get_employee_dashboard_state(user)
+    if geocode_warning:
+        payload["warning"] = geocode_warning
+    return payload

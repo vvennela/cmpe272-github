@@ -6,7 +6,15 @@ const { JSDOM } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'backend/templates/dashboard.html'), 'utf8');
-const script = fs.readFileSync(path.join(root, 'backend/static/dashboard.js'), 'utf8');
+const scripts = [
+  'backend/static/dashboard_core.js',
+  'backend/static/dashboard_map.js',
+  'backend/static/dashboard_directions.js',
+  'backend/static/dashboard_nearby.js',
+  'backend/static/dashboard_network.js',
+  'backend/static/dashboard_commute.js',
+  'backend/static/dashboard.js',
+].map((file) => fs.readFileSync(path.join(root, file), 'utf8'));
 
 const hub1 = {
   id: '1',
@@ -65,7 +73,7 @@ async function setup(t, nearbyHandler) {
     return { ok: true, json: async () => ({ routes: [] }) };
   };
 
-  w.eval(script);
+  for (const code of scripts) w.eval(code);
   await tick();
   await tick();
   return { w, $, calls };

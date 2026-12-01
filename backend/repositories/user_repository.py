@@ -1,3 +1,4 @@
+from email_validator import EmailNotValidError, validate_email
 from sqlalchemy.orm import joinedload, selectinload
 
 from backend.database import db
@@ -5,10 +6,23 @@ from backend.models.Employee import Employee
 from backend.models.User import User
 
 
+# Validate and normalize an ASCII email address to lowercase.
+def normalize_email(value):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 254:
+        raise ValueError("Enter a valid email address.")
+    try:
+        result = validate_email(value.strip(), check_deliverability=False, allow_smtputf8=False)
+        return result.ascii_email.lower()
+    except EmailNotValidError as error:
+        raise ValueError("Enter a valid email address.") from error
+
+
+# Return a user row by primary key, or None if not found.
 def get_by_id(user_id):
     return db.session.get(User, user_id)
 
 
+# Look up a user case-insensitively by email address.
 def get_by_email(email):
     if not email:
         return None
@@ -17,6 +31,7 @@ def get_by_email(email):
     ).scalar_one_or_none()
 
 
+# Return all driver user accounts ordered by name, optionally restricted to active users.
 def list_drivers(*, active_only=True):
     """Return users with the DRIVER role along with their driven routes."""
     stmt = db.select(User).options(selectinload(User.driven_routes)).where(User.role == "DRIVER")
@@ -25,6 +40,17 @@ def list_drivers(*, active_only=True):
     return db.session.execute(stmt.order_by(User.name, User.id)).scalars().all()
 
 
+# Fetch a single driver account with their assigned routes eager-loaded.
+def get_driver(user_id):
+    stmt = (
+        db.select(User)
+        .options(selectinload(User.driven_routes))
+        .where(User.id == user_id, User.role == "DRIVER")
+    )
+    return db.session.execute(stmt).scalar_one_or_none()
+
+
+# Load a user along with their employee profile, assigned pickup location, and shuttle route.
 def get_user_with_employee(user_id):
     stmt = (
         db.select(User)
@@ -37,6 +63,7 @@ def get_user_with_employee(user_id):
     return db.session.execute(stmt).unique().scalar_one_or_none()
 
 
+# Create and flush a new user account, hashing the password when supplied.
 def create_user(*, name, address, email=None, password=None, role="EMPLOYEE", latitude=None, longitude=None, is_active=True):
     user = User(
         name=name,

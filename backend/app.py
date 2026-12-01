@@ -39,9 +39,11 @@ def register_api_errors(app):
 
 
 def create_app(config=None):
+    """Application factory configuring database, sessions, rate limits, and blueprints."""
     root = Path(__file__).resolve().parent.parent
     load_dotenv(root / ".env.local")
     load_dotenv(root / ".env")
+
     app = Flask(__name__)
     app.config.from_mapping(
         SQLALCHEMY_DATABASE_URI=database_url(),
@@ -59,8 +61,9 @@ def create_app(config=None):
 
     app.config.update(config or {})
     db.init_app(app)
-    app.register_blueprint(maps_api)
     limiter.init_app(app)
+
+    app.register_blueprint(maps_api)
     app.register_blueprint(auth)
     app.register_blueprint(admin_bp)
     app.register_blueprint(employee_bp)
@@ -68,22 +71,26 @@ def create_app(config=None):
 
     register_api_errors(app)
 
+    # Render the splash login gate when anonymous or the dashboard when signed in.
     @app.get("/")
     def dashboard():
         if getattr(g, "user", None) is None:
             return render_template("splash.html")
         return render_template("dashboard.html")
 
+    # Prevent intermediaries and browsers from caching personalized HTML responses.
     @app.after_request
     def private_html(response):
         if response.mimetype == "text/html":
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    # Lightweight liveness probe confirming the Flask process is responsive.
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}
 
+    # Readiness probe verifying database connectivity and returning the running revision.
     @app.get("/readyz")
     def readiness():
         try:

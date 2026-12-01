@@ -70,10 +70,14 @@ def _resolve_coords(address, lat_raw, lng_raw, *, required=True):
     return lat, lng
 
 
+
+
+# Return the configured company profile or None if not yet created.
 def get_company():
     return serialize_company(company_repository.get_company())
 
 
+# Validate and save the company work destination name, address, and coordinates.
 def update_company(data):
     lock_fleet_writes()
     name = required_text(data, "name", LABEL_MAX, "Company name")
@@ -84,38 +88,98 @@ def update_company(data):
     return serialize_company(company)
 
 
+# Serialize a driver user account with contact details, status, and assigned routes.
+def serialize_driver(user):
+    return {
+        "id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "address": user.address,
+        "role": user.role,
+        "isActive": bool(user.is_active),
+        "assignedRoutes": [
+            {"id": route.id, "name": route.name or f"Route {route.id}"}
+            for route in user.driven_routes
+        ],
+    }
+
+
+# Return all driver accounts formatted for admin management and route dropdowns.
 def list_drivers():
-    drivers = user_repository.list_drivers(active_only=True)
-    return [{"id": d.id, "name": d.name, "email": d.email} for d in drivers]
+    drivers = user_repository.list_drivers(active_only=False)
+    return [serialize_driver(d) for d in drivers]
 
 
-def list_employees(search=None):
-    return [serialize_employee_user(u) for u in employee_repository.list_employees(search=search, include_inactive=True)]
-
-
-def create_employee(data):
+# Validate inputs and create an active EMPLOYEE or DRIVER user account.
+def _create_user_account(data, *, role):
     name = required_text(data, "name", NAME_MAX, "Name")
     address = required_text(data, "address", ADDRESS_MAX, "Address")
+
     try:
         email = normalize_email(data.get("email"))
     except ValueError as exc:
         raise BadRequest("Enter a valid email address.") from exc
+
     password = data.get("password")
     if not valid_password(password):
-        raise BadRequest(f"Password must be between {PASSWORD_MIN} and {PASSWORD_MAX} characters.")
+        raise BadRequest(
+            f"Password must be between {PASSWORD_MIN} and {PASSWORD_MAX} characters."
+        )
+
     if user_repository.get_by_email(email) is not None:
         raise Conflict("An account already uses this email address.")
-    latitude, longitude = _resolve_coords(address, data.get("latitude"), data.get("longitude"), required=False)
+
+    latitude, longitude = _resolve_coords(
+        address,
+        data.get("latitude"),
+        data.get("longitude"),
+        required=False,
+    )
+
+    user = User(
+        name=name,
+        address=address,
+        email=email,
+        role=role,
+        latitude=latitude,
+        longitude=longitude,
+    )
+    user.set_password(password)
+    db.session.add(user)
+
     try:
-        user = user_repository.create_employee_account(
-            name=name, address=address, email=email, password=password,
-            latitude=latitude, longitude=longitude,
-        )
+        db.session.flush()
+
+        if role == "EMPLOYEE":
+            employee_repository.get_or_create_employee(user.id)
+
         db.session.commit()
+
     except IntegrityError as exc:
         db.session.rollback()
         raise Conflict("An account already uses this email address.") from exc
-    return serialize_employee_user(user_repository.get_user_with_employee(user.id))
+
+    return user
+
+
+# Return all employee accounts optionally filtered by a search string.
+def list_employees(search=None):
+    return [
+        serialize_employee_user(u)
+        for u in employee_repository.list_employees(
+            search=search,
+            include_inactive=True,
+        )
+    ]
+
+
+# Create a new employee account.
+def create_employee(data):
+    user = _create_user_account(data, role="EMPLOYEE")
+    return serialize_employee_user(
+        user_repository.get_user_with_employee(user.id)
+    )
+
 
 
 def _managed_user(user_id):
@@ -125,10 +189,53 @@ def _managed_user(user_id):
     return user
 
 
+# Validate inputs and create a new shuttle driver user account.
+def create_driver(data):
+    user = _create_user_account(data, role="DRIVER")
+    return serialize_driver(user_repository.get_driver(user.id))
+
+
+# Update a driver account's name, address, or active status.
+def update_driver(user_id, data):
+    lock_fleet_writes()
+    user = user_repository.get_driver(user_id)
+    if user is None:
+        raise NotFound("Driver not found.")
+
+    if "name" in data:
+        user.name = required_text(data, "name", NAME_MAX, "Name")
+
+    if "address" in data:
+        user.address = required_text(data, "address", ADDRESS_MAX, "Address")
+
+    if "isActive" in data:
+        active = boolean(data, "isActive")
+        if not active and user.driven_routes:
+            raise Conflict("Reassign this driver's routes before deactivating the account.")
+        user.is_active = active
+
+    db.session.commit()
+    return serialize_driver(user_repository.get_driver(user.id))
+
+
+# Delete a driver account when no shuttle routes reference them.
+def delete_driver(user_id):
+    lock_fleet_writes()
+    user = user_repository.get_driver(user_id)
+    if user is None:
+        raise NotFound("Driver not found.")
+    if user.driven_routes:
+        raise Conflict("Driver is assigned to existing routes; unassign or deactivate them instead.")
+    db.session.delete(user)
+    db.session.commit()
+
+
+# Fetch a single employee account by user ID or raise 404.
 def get_employee(user_id):
     return serialize_employee_user(_managed_user(user_id))
 
 
+# Update employee profile fields, activation status, role, or shuttle/hub assignment.
 def update_employee(user_id, data):
     lock_fleet_writes()
     user = _managed_user(user_id)
@@ -193,6 +300,7 @@ def update_employee(user_id, data):
     return serialize_employee_user(user_repository.get_user_with_employee(user.id))
 
 
+# Permanently delete an employee user account by ID.
 def delete_employee(user_id):
     lock_fleet_writes()
     user = _managed_user(user_id)
@@ -210,10 +318,12 @@ def delete_employee(user_id):
             db.session.commit()
 
 
+# Return all shuttle vehicles formatted for admin views.
 def list_shuttles():
     return [serialize_shuttle(s) for s in shuttle_repository.list_shuttles(active_only=False)]
 
 
+# Validate inputs and create a new shuttle vehicle record.
 def create_shuttle(data):
     lock_fleet_writes()
     capacity = data.get("capacity")
@@ -229,6 +339,7 @@ def create_shuttle(data):
     return serialize_shuttle(shuttle_repository.get_shuttle(shuttle.id))
 
 
+# Update shuttle metadata, active status, capacity, or manual coordinates.
 def update_shuttle(shuttle_id, data):
     lock_fleet_writes()
     shuttle = shuttle_repository.get_shuttle(shuttle_id)
@@ -263,12 +374,14 @@ def update_shuttle(shuttle_id, data):
     return serialize_shuttle(shuttle_repository.get_shuttle(shuttle.id))
 
 
+# Commit a driver GPS fix or manual admin position update and return the shuttle payload.
 def update_shuttle_position(shuttle_id, data, actor):
     shuttle = gps_tracking.update_position(shuttle_id, data, actor)
     db.session.commit()
     return serialize_shuttle(shuttle)
 
 
+# Delete a shuttle vehicle when it is not referenced by any routes.
 def delete_shuttle(shuttle_id):
     lock_fleet_writes()
     shuttle = shuttle_repository.get_shuttle(shuttle_id)
@@ -279,17 +392,19 @@ def delete_shuttle(shuttle_id):
     db.session.delete(shuttle)
     db.session.commit()
 
-
+#get location type
 def _location_type(value):
     if value not in LOCATION_TYPES:
         raise BadRequest("type must be COMPANY, BART, or BUS_STOP.")
     return value
 
 
+# Return all pickup hubs and office locations formatted for admin views.
 def list_locations():
     return [serialize_location(loc) for loc in location_repository.list_locations(active_only=False)]
 
 
+# Validate inputs, resolve coordinates if needed, and create a new pickup location.
 def create_location(data):
     lock_fleet_writes()
     loc_type = _location_type(data.get("type", "BUS_STOP"))
@@ -309,6 +424,7 @@ def create_location(data):
     return serialize_location(loc)
 
 
+# Update pickup location fields, coordinates, parking notes, or active status.
 def update_location(location_id, data):
     lock_fleet_writes()
     loc = location_repository.get_location(location_id)
@@ -334,6 +450,7 @@ def update_location(location_id, data):
     return serialize_location(loc)
 
 
+# Delete a pickup location when no routes or employees depend on it.
 def delete_location(location_id):
     lock_fleet_writes()
     loc = location_repository.get_location(location_id)
@@ -345,6 +462,7 @@ def delete_location(location_id):
     db.session.commit()
 
 
+# Validate and normalize route foreign keys, schedule times, and ordered stop definitions.
 def _validate_route_fields(data, *, existing=None):
     raw_shuttle_id = data.get("shuttleId", existing.shuttle_id if existing else None)
     shuttle_id = _parse_id(raw_shuttle_id, "shuttleId") if raw_shuttle_id is not None else None
@@ -426,10 +544,12 @@ def _validate_route_fields(data, *, existing=None):
     }
 
 
+# Return all shuttle routes formatted for the admin portal.
 def list_routes():
     return [serialize_route(r) for r in route_repository.list_routes(active_only=False)]
 
 
+# Validate schedule overlaps, create a new shuttle route with stops, and persist it.
 def create_route(data):
     lock_fleet_writes()
     if "departureTime" not in data or "arrivalTime" not in data:
@@ -442,6 +562,7 @@ def create_route(data):
     return serialize_route(route_repository.get_route(route.id))
 
 
+# Update route schedule, stops, shuttle, or driver and reset active tracking if altered.
 def update_route(route_id, data):
     lock_fleet_writes()
     route = route_repository.get_route(route_id)
@@ -467,6 +588,7 @@ def update_route(route_id, data):
     return serialize_route(route_repository.get_route(route.id))
 
 
+# Delete an unassigned shuttle route by ID.
 def delete_route(route_id):
     lock_fleet_writes()
     route = route_repository.get_route(route_id)

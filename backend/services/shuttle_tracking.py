@@ -19,6 +19,7 @@ STALE_AFTER = timedelta(minutes=2)
 DEFAULT_DWELL = timedelta(minutes=1)
 
 
+# Parse a datetime or ISO string and normalize it to timezone-aware UTC.
 def utc(value):
     if isinstance(value, str):
         value = datetime.fromisoformat(value)
@@ -27,6 +28,7 @@ def utc(value):
     return value.astimezone(timezone.utc) if value else None
 
 
+# Build a shuttle status payload (live, stale, or unavailable) without exposing stale coordinates.
 def public_position(vehicle, now):
     route_id = vehicle["tracking_route_id"]
     stamp = utc(vehicle["last_updated_at"])
@@ -42,6 +44,7 @@ def public_position(vehicle, now):
     }
 
 
+# Immutable scheduled stop metadata used for live shuttle ETA progression.
 @dataclass(frozen=True)
 class Stop:
     order: int
@@ -52,10 +55,12 @@ class Stop:
     departure: datetime | None
 
 
+# Coerce a string or datetime.time schedule field into a time object.
 def _clock(value):
     return time.fromisoformat(value) if isinstance(value, str) else value
 
 
+# Anchor a route's recurring Pacific schedule onto the active trip's service day.
 def _scheduled_stops(route, rows):
     # A trip may start shortly before or after midnight. Anchor the recurring
     # timetable to the origin departure nearest the start of this particular run.
@@ -68,6 +73,7 @@ def _scheduled_stops(route, rows):
         "lat": float(route["hub_lat"]), "lng": float(route["hub_lng"]),
     }, None, previous.astimezone(timezone.utc))]
 
+    # Resolve a monotonic stop timestamp forward from the previous scheduled stop.
     def next_instant(value):
         nonlocal previous
         if value is None:
@@ -85,6 +91,7 @@ def _scheduled_stops(route, rows):
     return stops
 
 
+# Compute expected stop departure time from observed arrival, dwell, and scheduled hold time.
 def _departure_from(stop, arrived):
     dwell = stop.departure - stop.arrival if stop.arrival and stop.departure else DEFAULT_DWELL
     departure = arrived + dwell
@@ -95,6 +102,8 @@ def _departure_from(stop, arrived):
     return departure
 
 
+# Parse a Google Routes duration string (e.g. "420s") into bounded float seconds.
+# Parse a Google Routes duration string (e.g. "420s") into bounded float seconds.
 def _seconds(duration):
     if isinstance(duration, str) and duration.endswith("s"):
         try:
@@ -124,6 +133,7 @@ def _drive_times(points, traffic_minute):
     return times, "distance_estimate", []
 
 
+# Look up per-minute cached leg drive times from position across remaining stops.
 def _travel_times(position, stops, now):
     # Share routing results between riders on this server. A repeat poll still
     # recalculates dwell and absolute ETA using the current time.
@@ -135,6 +145,7 @@ def _travel_times(position, stops, now):
     return cache(points, int(now.timestamp()) // 60)
 
 
+# Calculate arrival status and projected ETA for a target pickup hub from live trip state.
 def pickup_eta(route, rows, hub_id, now):
     target_id = route["pickup_location_id"] if hub_id is None else hub_id
     if target_id != route["pickup_location_id"] and not any(r["stop_hub_id"] == target_id for r in rows):
@@ -181,6 +192,7 @@ def pickup_eta(route, rows, hub_id, now):
     return result
 
 
+# Load tracking snapshot rows for route_id and return computed pickup ETA for hub_id.
 def get_pickup_eta(route_id, hub_id, now):
     records = tracking_snapshot(route_id)
     if not records:

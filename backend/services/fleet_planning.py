@@ -16,11 +16,13 @@ from backend.services.fleet_optimizer import FleetOptimizer
 from backend.services.validation import is_db_id
 
 
+# Compute a deterministic SHA-256 fingerprint for fleet planner payloads and snapshots.
 def _digest(data):
     encoded = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+# Validate and sort a non-empty list of unique positive integer entity IDs.
 def _ids(data, key):
     values = data.get(key)
     if not isinstance(values, list) or not values:
@@ -32,6 +34,7 @@ def _ids(data, key):
     return sorted(values)
 
 
+# Parse a 24-hour HH:MM string into minutes elapsed since midnight.
 def _minute(value):
     if not isinstance(value, str) or not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", value):
         raise BadRequest("Enter times as HH:MM on the same service day.")
@@ -39,6 +42,7 @@ def _minute(value):
     return 60 * h + m
 
 
+# Extract an optional per-entity override map keyed by selected ID strings.
 def _overrides(data, key, ids):
     values = data.get(key, {})
     if not isinstance(values, dict) or not values.keys() <= {str(i) for i in ids}:
@@ -46,6 +50,7 @@ def _overrides(data, key, ids):
     return values
 
 
+# Validate and normalize fleet planner settings from a request body.
 def settings(data):
     roster, fleet = _ids(data, "employeeIds"), _ids(data, "shuttleIds")
     start, end = _minute(data.get("earliestPickup")), _minute(data.get("arriveBy"))
@@ -71,24 +76,29 @@ def settings(data):
             "seatLimits": limits, "maxWalkMinutes": walk}
 
 
+# Convert a model row's decimal coordinates into a float {lat, lng} dict, or None.
 def _position(row):
     if row.latitude is None or row.longitude is None:
         return None
     return {"lat": float(row.latitude), "lng": float(row.longitude)}
 
 
+# Serialize a hub, campus, or company row into a compact planner location dict.
 def _location(row):
     return {"id": row.id, "name": row.name, "address": row.address, "position": _position(row)}
 
 
+# Build the query for active employees ordered consistently by user ID.
 def _roster():
     return db.select(User).where(User.role == "EMPLOYEE", User.is_active.is_(True)).order_by(User.id)
 
 
+# Build the query for active shuttles ordered consistently by shuttle ID.
 def _fleet():
     return db.select(Shuttle).where(Shuttle.is_active.is_(True)).order_by(Shuttle.id)
 
 
+# Return active employees, shuttles, and offices needed to populate the fleet planner UI.
 def inputs():
     people = db.session.scalars(_roster())
     vehicles = db.session.scalars(_fleet())
@@ -102,6 +112,7 @@ def inputs():
             "company": {"name": company.name} if company and _position(company) else None}
 
 
+# Collect existing scheduled route intervals and endpoint positions per shuttle.
 def _vehicle_bookings(shuttle_ids):
     trips = db.select(ShuttleRoute).where(
         ShuttleRoute.is_active.is_(True), ShuttleRoute.shuttle_id.in_(shuttle_ids)
@@ -118,6 +129,7 @@ def _vehicle_bookings(shuttle_ids):
     return bookings
 
 
+# Resolve the target work campus location or default company headquarters.
 def _office(office_id):
     if office_id is None:
         office = db.session.get(Company, 1)
@@ -130,6 +142,8 @@ def _office(office_id):
     return {**_location(office), "id": office_id}
 
 
+# Load the selected active employees along with current assignments and deadlines.
+# Load selected active employees with current assignments and arrival deadlines.
 def _selected_riders(cfg):
     roster = db.session.execute(
         _roster().add_columns(Employee.pickup_location_id, Employee.shuttle_route_id)
@@ -141,6 +155,7 @@ def _selected_riders(cfg):
               for p, hub_id, route_id in roster]
 
 
+# Load selected active shuttles with configured seat limits and existing schedule bookings.
 def _selected_vehicles(cfg):
     busy = _vehicle_bookings(cfg["shuttleIds"])
     vehicles = []
@@ -153,6 +168,7 @@ def _selected_vehicles(cfg):
     return vehicles
 
 
+# Build an immutable snapshot of active destination, hubs, riders, and shuttles.
 def _snapshot(cfg):
     destination = _office(cfg["destinationId"])
     riders = _selected_riders(cfg)
@@ -166,6 +182,7 @@ def _snapshot(cfg):
             "riders": riders, "vehicles": vehicles}
 
 
+# Compute deterministic plan alternatives and tag each with a snapshot-bound SHA-256 ID.
 def _preview(cfg, snapshot):
     planner = FleetOptimizer(snapshot, cfg)
     plans = planner.alternatives()
@@ -175,12 +192,15 @@ def _preview(cfg, snapshot):
     return {"destination": snapshot["destination"], "demand": planner.demand, "plans": plans}
 
 
+# Validate request settings and generate candidate fleet plans without persisting changes.
 def preview(body):
     cfg = settings(body)
     return _preview(cfg, _snapshot(cfg))
 
 
+# Create a ShuttleRoute and ordered RouteStop rows for one planned shuttle trip.
 def _persist_route(trip, hubs, office):
+    # Format a pickup hub or office stop payload for ShuttleRoute creation.
     def stop_row(location, arrival, departure):
         return {"pickup_location_id": location["id"], "name": location["name"],
                 "address": location["address"], "latitude": location["position"]["lat"],
@@ -202,6 +222,7 @@ def _persist_route(trip, hubs, office):
     )
 
 
+# Re-generate plans for cfg and return the matching plan when snapshot inputs still match plan_id.
 def _selected_plan(cfg, plan_id):
     try:
         snapshot = _snapshot(cfg)
@@ -215,6 +236,7 @@ def _selected_plan(cfg, plan_id):
     return plan, snapshot
 
 
+# Assign every rider in stops to their planned pickup hub and published shuttle route.
 def _assign_riders(route_id, stops, employees):
     for stop in stops:
         for uid in stop["riderIds"]:
@@ -226,6 +248,7 @@ def _assign_riders(route_id, stops, employees):
             employee.shuttle_route_id = route_id
 
 
+# Persist all planned shuttle routes and clear/update employee hub and route assignments.
 def _publish_routes(plan, snapshot, employee_ids):
     hubs = {h["id"]: h for h in snapshot["hubs"]}
     employees = {e.user_id: e for e in db.session.scalars(
@@ -247,6 +270,7 @@ def _publish_routes(plan, snapshot, employee_ids):
     return route_ids
 
 
+# Idempotently publish a previewed fleet plan, persisting routes and recording the receipt.
 def publish(body):
     cfg = settings(body)
     plan_id = body.get("planId")

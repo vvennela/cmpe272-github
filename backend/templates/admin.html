@@ -14,6 +14,7 @@
 <a class="skip" href="#main">Skip to admin portal</a>
 {% include '_header.html' %}
 
+<!-- Shared editorial hero & section navigation for operations portal -->
 <main id="main" class="editorial-main">
   <section class="band band-forest admin-hero" aria-labelledby="admin-title">
     <div class="band-inner">
@@ -21,7 +22,7 @@
         <div>
           <p class="chapter-kicker">Operations Control</p>
           <h1 id="admin-title">Administration <em>portal</em></h1>
-          <p class="subtitle">Manage company destinations, fleet vehicles, pickup locations, route timetables, and employee assignments.</p>
+          <p class="subtitle">Manage company destinations, fleet vehicles, pickup locations, route timetables, drivers, and employee assignments.</p>
         </div>
         <div class="refresh-block">
           <button id="admin-refresh" disabled class="button ghost-light" type="button">↻ Refresh operations</button>
@@ -35,6 +36,7 @@
         <a href="#company-heading">Company</a>
         <a href="#location-heading">Locations</a>
         <a href="#route-heading">Routes</a>
+        <a href="#driver-heading">Drivers</a>
         <a href="#employee-heading">Employees</a>
       </nav>
 
@@ -225,11 +227,47 @@
     </div>
   </section>
 
+  <!-- Driver account creation, activation & removal -->
+  <section class="band band-parchment admin-section" aria-labelledby="driver-heading">
+    <div class="band-inner">
+      <div class="section-heading">
+        <div>
+          <p class="section-index">07 · DRIVERS</p>
+          <h2 id="driver-heading" class="editorial-heading">Shuttle <em>drivers</em></h2>
+        </div>
+      </div>
+      <div class="employee-create-panel">
+        <div>
+          <h3>Create driver account</h3>
+          <p class="muted">Add a shuttle driver account (DRIVER role). Share the initial password (at least 15 characters) securely so the driver can sign in and stream shuttle GPS.</p>
+        </div>
+        <form id="driver-create-form" class="employee-create-form">
+          <label for="driver-create-name">Full name
+            <input id="driver-create-name" name="name" type="text" autocomplete="name" maxlength="100" required>
+          </label>
+          <label for="driver-create-email">Email address
+            <input id="driver-create-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+          </label>
+          <label class="employee-create-wide" for="driver-create-address">Depot / base address
+            <input id="driver-create-address" name="address" type="text" autocomplete="street-address" maxlength="500" required placeholder="e.g. 200 Shuttle Yard Way, San Jose, CA">
+          </label>
+          <label class="employee-create-wide" for="driver-create-password">Initial password
+            <input id="driver-create-password" name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required>
+          </label>
+          <p id="driver-create-status" class="field-error employee-create-wide" role="status" aria-live="polite"></p>
+          <button type="submit" class="button primary employee-create-wide">Create driver</button>
+        </form>
+      </div>
+      <div id="driver-list" class="admin-list"></div>
+    </div>
+  </section>
+
+  <!-- Employee creation, search, assignments & deactivation -->
   <section class="band band-stone admin-section" aria-labelledby="employee-heading">
     <div class="band-inner">
       <div class="section-heading">
         <div>
-          <p class="section-index">07 · WORKFORCE</p>
+          <p class="section-index">08 · WORKFORCE</p>
           <h2 id="employee-heading" class="editorial-heading">Employees &amp; <em>assignments</em></h2>
         </div>
         <form id="employee-search-form" novalidate class="inline-form">

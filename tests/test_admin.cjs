@@ -126,3 +126,21 @@ test('admin card actions surface API errors cleanly',async(t)=>{
   assert.equal($('admin-status').textContent,'This route has no remaining seats.');
   assert.equal(saveBtn.disabled,false);
 });
+
+test('admin driver form creates a driver account and refreshes the driver list',async(t)=>{
+  const {w,$,calls}=await setup(t,false);
+  $('driver-create-name').value='Morgan Driver';
+  $('driver-create-email').value='morgan@example.com';
+  $('driver-create-address').value='200 Depot Way';
+  $('driver-create-password').value='A secure driver passphrase!';
+  $('driver-create-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await tick();await tick();await tick();
+  const createCall=calls.find(call=>call.url==='/api/admin/drivers'&&call.options?.method==='POST');
+  assert.ok(createCall);
+  assert.deepEqual(JSON.parse(createCall.options.body),{
+    name:'Morgan Driver',email:'morgan@example.com',address:'200 Depot Way',password:'A secure driver passphrase!'
+  });
+  assert.match($('driver-create-status').textContent,/Driver account created/);
+  assert.equal($('driver-create-password').value,'');
+  assert.ok(calls.some(call=>call.url==='/api/admin/drivers'&&!call.options?.method));
+});

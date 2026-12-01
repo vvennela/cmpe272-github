@@ -1,13 +1,16 @@
 (() => {
+  // Stream device geolocation updates for an assigned shuttle route while keeping the page open.
   const route = document.getElementById('tracking-route');
   if (!route) return;
+
   const start = document.getElementById('tracking-start');
   const stop = document.getElementById('tracking-stop');
   const status = document.getElementById('tracking-status');
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
-  const options = {enableHighAccuracy: true, maximumAge: 0, timeout: 15000};
+  const options = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
   let current = null;
 
+  // Send start, fix, or stop lifecycle events for the active trip.
   async function post(trip, fields, keepalive = false) {
     const response = await fetch('/api/admin/shuttles/' + trip.shuttle + '/position', {
       method: 'POST', keepalive, signal: AbortSignal.timeout(12000),
@@ -20,6 +23,7 @@
     }
   }
 
+  // Clear active browser geolocation watches/timers and mark the trip as stopping.
   function releaseDevice(trip) {
     if (trip.watch !== null) navigator.geolocation.clearWatch(trip.watch);
     clearInterval(trip.timer);
@@ -28,6 +32,7 @@
     trip.stopping = true;
   }
 
+  // Restore idle button state and display the given tracking status message.
   function reset(message) {
     current = null;
     start.disabled = false;
@@ -36,6 +41,7 @@
     status.textContent = message;
   }
 
+  // Stop geolocation tracking locally and notify the backend that the trip ended.
   async function end(trip, message) {
     releaseDevice(trip);
     start.disabled = true;
@@ -54,6 +60,7 @@
     }
   }
 
+  // Serialize outgoing GPS fixes so only the newest queued reading is sent next.
   async function sendPositions(trip) {
     trip.sending = true;
     while (trip.pending && current === trip && !trip.stopping) {
@@ -77,7 +84,9 @@
     trip.sending = false;
   }
 
+  // Subscribe to continuous GPS watch events plus a 30s fallback poll at stops.
   function readDevice(trip) {
+    // Queue monotonic GPS readings captured after the trip started.
     function received(position) {
       if (current !== trip || trip.stopping || position.timestamp < Date.parse(trip.started)) return;
       if (position.timestamp <= trip.latest) return;
@@ -86,6 +95,7 @@
         observedAt: new Date(position.timestamp).toISOString()};
       if (!trip.sending) void sendPositions(trip);
     }
+    // End tracking if permission is denied; otherwise wait cleanly for the next fix.
     function failed(error) {
       if (current !== trip || trip.stopping) return;
       if (error.code === 1) {
@@ -99,6 +109,7 @@
     trip.timer = setInterval(() => navigator.geolocation.getCurrentPosition(received, failed, options), 30000);
   }
 
+  // Build initial state for the currently selected route and assigned shuttle.
   function selectedTrip() {
     return {routeId: Number(route.value), shuttle: route.selectedOptions[0].dataset.shuttle,
       started: new Date().toISOString(), watch: null, timer: null, latest: 0, pending: null,

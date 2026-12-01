@@ -3,10 +3,12 @@ from datetime import datetime, timedelta
 from backend.services.geo import distance_km
 
 
+# Combine a calendar date and wall-clock time for elapsed minute calculations.
 def _to_dt(t):
     return datetime.combine(datetime.today(), t)
 
 
+# Return elapsed minutes from start_t to end_t, rolling across midnight if needed.
 def _minutes_between(start_t, end_t):
     s = _to_dt(start_t)
     e = _to_dt(end_t)

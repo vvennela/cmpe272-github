@@ -6,6 +6,7 @@ from backend.services.geo import distance_km
 from backend.services.integrations.transit_adapter import estimate_segment
 
 
+# Format integer minutes after midnight as an HH:MM clock string.
 def clock(minutes):
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
@@ -19,6 +20,7 @@ def latest_slot(duration, deadline, earliest, busy):
     return finish if finish - duration >= earliest else None
 
 
+# Generate candidate hub visit orders when inserting a rider's hub into a route.
 def pickup_orders(order, hub):
     if hub in order:
         yield order
@@ -27,6 +29,7 @@ def pickup_orders(order, hub):
         yield order[:index] + [hub] + order[index:]
 
 
+# Score adding a rider to a vehicle trip according to the active optimization priority.
 def trip_score(strategy, trip, current, walk):
     driving = trip["driveMinutes"] - current.get("driveMinutes", 0)
     commute = trip["rideMinutes"] - current.get("rideMinutes", 0) + walk
@@ -39,6 +42,7 @@ def trip_score(strategy, trip, current, walk):
     return (walk, commute, driving)
 
 
+# Aggregate served count and average walk/ride/drive durations across planned trips.
 def plan_metrics(trips, served, unassigned):
     walking = sum(trip["walkMinutes"] for trip in trips)
     riding = sum(trip["rideMinutes"] for trip in trips)
@@ -52,6 +56,7 @@ def plan_metrics(trips, served, unassigned):
 
 
 class FleetOptimizer:
+    # Initialize optimizer caches and precompute employee walking options to hubs.
     def __init__(self, snapshot, settings):
         self.settings = settings
         self.riders = {row["id"]: row for row in snapshot["riders"]}
@@ -64,6 +69,7 @@ class FleetOptimizer:
         self.drive = cache(self._drive)
         self.occupied = cache(self._occupied)
 
+    # Summarize employee demand by nearest hub and identify underserved or un-geocoded riders.
     def _measure_demand(self):
         groups = {h: {"id": h, "name": row["name"], "count": 0, "underserved": 0}
                   for h, row in self.hubs.items()}
@@ -94,6 +100,7 @@ class FleetOptimizer:
                 })
         return {"hubs": list(groups.values()), "underserved": underserved, "missingCoordinates": missing}
 
+    # Estimate driving minutes from hub a to hub b (or office destination when b is None).
     def _drive(self, a, b):
         start = self.hubs[a]["position"]
         end = (self.destination if b is None else self.hubs[b])["position"]
@@ -102,6 +109,7 @@ class FleetOptimizer:
     def _occupied(self, vehicle_id, first_hub):
         """Reserve time to reposition around other services with known endpoints."""
         vehicle = next(v for v in self.vehicles if v["id"] == vehicle_id)
+        # Estimate deadhead repositioning minutes between two map coordinates.
         def transfer(a, b):
             if a is None or b is None or a == b:
                 return 0
@@ -121,6 +129,7 @@ class FleetOptimizer:
                     occupied.append((left, right))
         return sorted(occupied)
 
+    # Schedule an ordered stop list ending before deadline and compute walk/ride metrics.
     def _schedule(self, vehicle, order, riders_at, deadline):
         legs = [self.drive(a, b) for a, b in pairwise((*order, None))]
         # One minute of boarding time at each intermediate pickup, after its arrival.
@@ -144,6 +153,7 @@ class FleetOptimizer:
                 "departure": stops[0]["departure"], "stops": stops, "driveMinutes": drive,
                 "rideMinutes": total_ride, "walkMinutes": total_walk}
 
+    # Yield feasible trips adding rider_id to vehicle at any walkable hub except blocked_hub.
     def _pickup_options(self, rider_id, vehicle, current, blocked_hub):
         stops = {stop["hubId"]: stop["riderIds"] for stop in current.get("stops", [])}
         passengers = [uid for group in stops.values() for uid in group]
@@ -161,6 +171,7 @@ class FleetOptimizer:
                 if trip is not None:
                     yield trip, walk
 
+    # Choose the lowest-scoring feasible trip for rider_id across all vehicles.
     def _best_trip(self, rider_id, routes, strategy, blocked_hub):
         best = None
         best_score = None
@@ -172,6 +183,7 @@ class FleetOptimizer:
                     best, best_score = trip, score
         return best
 
+    # Explain why a rider could not be placed on any scheduled shuttle trip.
     def _unassigned_reason(self, rider_id, blocked_hub):
         if self.riders[rider_id]["position"] is None:
             return "Missing home coordinates."
@@ -182,6 +194,7 @@ class FleetOptimizer:
             return "This option omits the rider's only walkable hub."
         return "No available seat or route within the selected time window."
 
+    # Greedily build a complete fleet plan for a given scoring strategy.
     def _build(self, strategy, blocked_hub=None):
         routes = {}
         unassigned = []
@@ -199,9 +212,11 @@ class FleetOptimizer:
         return {"routes": trips, "unassigned": unassigned,
                 "metrics": plan_metrics(trips, len(roster) - len(unassigned), len(unassigned))}
 
+    # Generate distinct candidate fleet plans across multiple optimization trade-offs.
     def alternatives(self):
         plans = []
 
+        # Append a generated plan only if its routes differ from previously kept options.
         def add(strategy, label, blocked=None):
             plan = self._build(strategy, blocked)
             if any(p["routes"] == plan["routes"] for p in plans):
