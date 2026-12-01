@@ -13,6 +13,8 @@ class CommuteLeg:
     distance_meters: int
     departure_time: Optional[str] = None
     arrival_time: Optional[str] = None
+    departure_at: Optional[str] = None
+    arrival_at: Optional[str] = None
     instructions: list[str] = field(default_factory=list)
     polyline: Optional[str] = None
     is_scheduled: bool = False
@@ -22,6 +24,7 @@ class CommuteLeg:
     available_seats: Optional[int] = None
     source: str = "internal"
     warning: Optional[str] = None
+    internal_transfers: int = 0
 
     def to_dict(self):
         return {
@@ -32,6 +35,8 @@ class CommuteLeg:
             "distanceMeters": self.distance_meters,
             "departureTime": self.departure_time,
             "arrivalTime": self.arrival_time,
+            "departureAt": self.departure_at,
+            "arrivalAt": self.arrival_at,
             "timeKind": "scheduled" if self.is_scheduled else "estimated",
             "isScheduled": self.is_scheduled,
             "instructions": self.instructions,
@@ -90,7 +95,7 @@ class Itinerary:
         self.walking_distance_meters = sum(leg.distance_meters for leg in self.legs if leg.mode == "WALK")
         # Count transitions between motorized/shuttle/transit legs or distinct non-walk legs minus 1.
         non_walk = [leg for leg in self.legs if leg.mode != "WALK"]
-        self.transfer_count = max(0, len(non_walk) - 1)
+        self.transfer_count = max(0, len(non_walk) - 1) + sum(leg.internal_transfers for leg in non_walk)
         for leg in self.legs:
             if leg.warning and leg.warning not in self.warnings:
                 self.warnings.append(leg.warning)

@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const $ = (id) => document.getElementById(id);
+  const $ = (id) => (typeof document !== 'undefined' && document ? document.getElementById(id) : null);
   const state = { hubs: [], routes: [], shuttles: [], selected: new URLSearchParams(location.search).get('hub'), loaded: false, loading: false, nearestBusy: false, nearestVersion: 0, nearestController: null };
   const theme = getComputedStyle(document.documentElement);
   const color = (name) => theme.getPropertyValue(`--${name}`).trim();
@@ -20,9 +20,9 @@
     $('network-status').textContent = message;
     $('network-status').classList.toggle('error', error);
   }
-  async function request(path, options = {}) {
+  async function request(path, options = {}, timeoutMs = 12000) {
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 12000);
+    const timer = setTimeout(() => timeout.abort(), timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout.signal]) : timeout.signal;
     try {
       const response = await fetch(path, { ...options, signal, cache: 'no-store' });
@@ -281,6 +281,7 @@
     const index = focusedHub ? [...$('hub-list').children].indexOf(focusedHub) : -1;
     renderHubs(); renderSchedule();
     updateDirectionsHub(state.hubs.find((hub) => hub.id === id));
+    updateNearbyHub(state.hubs.find((hub) => hub.id === id));
     renderMap();
     if (index >= 0) $('hub-list').children[index]?.focus({ preventScroll: true });
     if (announce) {
@@ -303,6 +304,7 @@
       state.shuttles = shuttleResult.status === 'fulfilled' ? shuttleResult.value.shuttles : [];
       if (!state.hubs.some((hub) => hub.id === state.selected)) state.selected = state.hubs[0]?.id || null;
       state.loaded = true;
+      nearby.cache.clear();
       selectHub(state.selected, false);
       fitMap();
       $('updated').textContent = `Loaded ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short' }).format(new Date())}`;
@@ -335,8 +337,15 @@
       if (version !== state.nearestVersion) return;
       if (!state.loaded) await loadNetwork();
       if (!state.hubs.some((hub) => hub.id === result.hub.id)) throw new Error('The network has changed. Refresh the network and try again.');
-      selectHub(result.hub.id);
+      if (version !== state.nearestVersion) return;
       const resolvedOrigin = result.origin || position;
+      const label = resolvedOrigin.formattedAddress || position.address || `${resolvedOrigin.lat}, ${resolvedOrigin.lng}`;
+      directions.resolvedOrigin = {label, lat: resolvedOrigin.lat, lng: resolvedOrigin.lng};
+      $('directions-origin').value = label;
+      $('directions-origin').setAttribute('aria-invalid', 'false');
+      $('directions-error').textContent = '';
+      clearDirections('Starting point updated. Choose a travel mode.', false);
+      selectHub(result.hub.id);
       const originLabel = resolvedOrigin.formattedAddress ? `Address: ${resolvedOrigin.formattedAddress}. ` : '';
       $('location-status').textContent = `${originLabel}${result.hub.name} is ${number.format(result.distanceKm)} km away in a straight line.`;
       mapState.origin = resolvedOrigin;
@@ -412,7 +421,7 @@
     findNearest({ address }, version);
   });
   // Directions belong to the selected hub and input values, never to a stale response.
-  const directions = { hub: null, signature: '', version: 0, controller: null, pending: false, path: null };
+  const directions = { resolvedOrigin: null, hub: null, signature: '', version: 0, controller: null, pending: false, path: null };
   function directionsMessage(message, error = false) {
     $('directions-status').textContent = message;
     $('directions-status').classList.toggle('error', error);
@@ -465,6 +474,14 @@
       if (version === directions.version) $('directions-map-status').textContent = error.message;
     }
   }
+  const stopClock = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short',
+  });
+  function transitStop(stop, stamp) {
+    const at = Date.parse(stamp);
+    if (!stop?.name) return '';
+    return Number.isFinite(at) ? `${stop.name} at ${stopClock.format(at)}` : stop.name;
+  }
   function renderDirections(route, hub, origin, mode) {
     const results = $('directions-results');
     results.replaceChildren();
@@ -491,8 +508,8 @@
       let instruction = step.navigationInstruction?.instructions;
       if (transit) {
         const line = transit.transitLine?.nameShort || transit.transitLine?.name || 'transit';
-        const from = transit.stopDetails?.departureStop?.name;
-        const to = transit.stopDetails?.arrivalStop?.name;
+        const from = transitStop(transit.stopDetails?.departureStop, transit.stopDetails?.departureTime);
+        const to = transitStop(transit.stopDetails?.arrivalStop, transit.stopDetails?.arrivalTime);
         instruction = `Take ${line}${transit.headsign ? ` toward ${transit.headsign}` : ''}${from ? ` from ${from}` : ''}${to ? ` to ${to}` : ''}.`;
       }
       if (instruction) list.append(text('li', instruction));
@@ -515,13 +532,17 @@
     const version = directions.version;
     const hub = directions.hub;
     const mode = document.querySelector('input[name="travelMode"]:checked').value;
+    const resolved = directions.resolvedOrigin;
+    const body = {origin: resolved?.label === origin ? {lat: resolved.lat, lng: resolved.lng} : origin, travelMode: mode};
+    const departure = $('transit-departure').value;
+    if (mode === 'TRANSIT' && departure) body.departureTime = new Date(departure).toISOString();
     directions.controller = new AbortController();
     directions.pending = true;
     $('get-directions').disabled = true;
     $('directions-form').setAttribute('aria-busy', 'true');
     $('directions-results').replaceChildren(text('p', 'Finding your route…', 'empty'));
     try {
-      const data = await request(`/api/map/hubs/${encodeURIComponent(hub.id)}/directions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ origin, travelMode: mode }), signal: directions.controller.signal });
+      const data = await request(`/api/map/hubs/${encodeURIComponent(hub.id)}/directions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: directions.controller.signal });
       if (version !== directions.version) return;
       if (!Array.isArray(data.routes)) throw new Error('Directions could not be read. Try again.');
       if (!data.routes.length) {
@@ -551,7 +572,218 @@
     $('directions-error').textContent = '';
     clearDirections('Starting address changed. Get directions to update your trip.');
   });
-  document.querySelectorAll('input[name="travelMode"]').forEach((input) => input.addEventListener('change', () => clearDirections('Travel mode changed. Get directions to update your trip.')));
+  document.querySelectorAll('input[name="travelMode"]').forEach((input) => input.addEventListener('change', () => {
+    $('transit-departure-label').hidden = input.value !== 'TRANSIT';
+    clearDirections('Travel mode changed. Get directions to update your trip.');
+  }));
+  $('transit-departure').addEventListener('input', () => clearDirections('Departure changed. Get directions to update your trip.'));
+
+  // Nearby parking, public transit, cafés, and restaurants for the selected pickup hub.
+  const NEARBY_LABELS = {
+    parking: 'parking & park-and-ride lots',
+    transit: 'public transit stops & stations',
+    cafe: 'cafés',
+    restaurant: 'restaurants',
+  };
+  const nearby = { category: 'parking', hub: null, version: 0, controller: null, cache: new Map() };
+
+  function distanceKm(a, b) {
+    if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(a.lng) || !Number.isFinite(b.lat) || !Number.isFinite(b.lng)) return null;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(b.lat - a.lat);
+    const dLng = toRad(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(Math.min(1, h)));
+  }
+
+  function formatPlaceDistance(hubPos, location) {
+    if (!location) return null;
+    const lat = typeof location.latitude === 'number' ? location.latitude : location.lat;
+    const lng = typeof location.longitude === 'number' ? location.longitude : location.lng;
+    const km = distanceKm(hubPos, { lat, lng });
+    if (km === null) return null;
+    return km < 1 ? `${Math.round(km * 1000)} m from hub` : `${number.format(km)} km from hub`;
+  }
+
+  function classifyParking(options) {
+    if (!options || typeof options !== 'object') {
+      return { status: 'unknown', label: 'Fee unknown', details: [] };
+    }
+    const freeMap = [
+      ['freeParkingLot', 'Free lot'],
+      ['freeGarageParking', 'Free garage'],
+      ['freeStreetParking', 'Free street'],
+    ];
+    const paidMap = [
+      ['paidParkingLot', 'Paid lot'],
+      ['paidGarageParking', 'Paid garage'],
+      ['paidStreetParking', 'Paid street'],
+      ['valetParking', 'Valet'],
+    ];
+    const freeLabels = freeMap.filter(([k]) => options[k] === true).map(([, label]) => label);
+    const paidLabels = paidMap.filter(([k]) => options[k] === true).map(([, label]) => label);
+    if (freeLabels.length && !paidLabels.length) {
+      return { status: 'free', label: 'Free parking', details: freeLabels };
+    }
+    if (paidLabels.length && !freeLabels.length) {
+      return { status: 'paid', label: 'Paid parking', details: paidLabels };
+    }
+    if (freeLabels.length && paidLabels.length) {
+      return { status: 'mixed', label: 'Free & paid options', details: [...freeLabels, ...paidLabels] };
+    }
+    return { status: 'unknown', label: 'Fee unknown', details: [] };
+  }
+
+  function transitBadgeLabel(types) {
+    if (!Array.isArray(types)) return 'Transit stop';
+    if (types.includes('subway_station')) return 'Subway / BART';
+    if (types.includes('train_station')) return 'Train station';
+    if (types.includes('light_rail_station')) return 'Light rail';
+    if (types.includes('bus_stop')) return 'Bus stop';
+    return 'Transit station';
+  }
+
+  function setNearbyStatus(message, error = false, showRetry = false) {
+    const status = $('nearby-status');
+    const retry = $('nearby-retry');
+    if (status) {
+      status.textContent = message;
+      status.classList.toggle('error', error);
+    }
+    if (retry) retry.hidden = !showRetry;
+  }
+
+  function renderNearbyHubNotes(hub) {
+    const notes = $('nearby-hub-notes');
+    if (!notes) return;
+    notes.replaceChildren();
+    if (!hub) return;
+    const items = [
+      ['Parking prices & access', hub.parking || 'No operator parking rates or access notes entered for this hub yet.'],
+      ['Bike parking', hub.bikeParking || 'No operator bike-parking notes entered for this hub yet.'],
+    ];
+    items.forEach(([title, body]) => {
+      const card = text('div', '', 'nearby-note-card');
+      card.append(text('strong', title), text('p', body));
+      notes.append(card);
+    });
+  }
+
+  function renderNearbyResults(places, hub, category) {
+    const grid = $('nearby-results');
+    if (!grid) return;
+    grid.replaceChildren();
+    if (!places.length) {
+      grid.append(text('p', `No nearby ${NEARBY_LABELS[category] || 'places'} found within 1 km of ${hub.name}.`, 'empty'));
+      setNearbyStatus(`No ${NEARBY_LABELS[category] || 'places'} returned within 1 km of ${hub.name}.`);
+      return;
+    }
+    places.forEach((place) => {
+      const card = text('article', '', 'nearby-card');
+      const titleText = typeof place.displayName === 'string'
+        ? place.displayName
+        : (place.displayName?.text || 'Unnamed location');
+      const tags = text('div', '', 'nearby-tags');
+      if (category === 'parking') {
+        const types = Array.isArray(place.types) ? place.types : [];
+        if (types.includes('park_and_ride')) {
+          tags.append(text('span', 'Park & Ride', 'tag'));
+        }
+        const info = classifyParking(place.parkingOptions);
+        tags.append(text('span', info.label, `parking-badge ${info.status}`));
+        info.details.forEach((detail) => tags.append(text('span', detail, 'tag')));
+      } else if (category === 'transit') {
+        tags.append(text('span', transitBadgeLabel(place.types), 'tag'));
+      } else if (category === 'cafe') {
+        tags.append(text('span', 'Café', 'tag'));
+      } else if (category === 'restaurant') {
+        tags.append(text('span', 'Restaurant', 'tag'));
+      }
+      card.append(text('h3', titleText), tags);
+      const distLabel = formatPlaceDistance(hub.position, place.location);
+      if (distLabel) card.append(text('p', distLabel, 'nearby-meta'));
+      if (place.formattedAddress) card.append(text('p', place.formattedAddress, 'nearby-meta'));
+
+      const actions = text('div', '', 'nearby-actions');
+      if (typeof place.googleMapsUri === 'string' && place.googleMapsUri.startsWith('https://')) {
+        const link = text('a', 'View on Google Maps', 'directions-link');
+        link.href = place.googleMapsUri;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        actions.append(link);
+      }
+      const attrNames = Array.isArray(place.attributions)
+        ? place.attributions.map((a) => a?.provider).filter(Boolean)
+        : [];
+      const attr = text('span', attrNames.length ? `Google Maps · ${attrNames.join(', ')}` : 'Google Maps', 'google-attribution');
+      attr.setAttribute('translate', 'no');
+      actions.append(attr);
+      card.append(actions);
+      grid.append(card);
+    });
+    setNearbyStatus(`Showing ${places.length} nearby ${NEARBY_LABELS[category] || 'places'} within 1 km of ${hub.name}.`);
+  }
+
+  async function loadNearby(hub, category, { force = false } = {}) {
+    if (!$('nearby-panel')) return;
+    nearby.version += 1;
+    nearby.controller?.abort();
+    const version = nearby.version;
+    if (!hub) {
+      $('nearby-hub-label').textContent = 'Choose a pickup hub above to explore parking, transit, and nearby spots.';
+      $('nearby-results').replaceChildren(text('p', 'Select a pickup hub to view nearby parking, transit stops, cafés, and restaurants.', 'empty'));
+      setNearbyStatus('Select a hub to load nearby parking and places.');
+      return;
+    }
+    $('nearby-hub-label').textContent = `Within 1 km of ${hub.name}`;
+    const cacheKey = `${hub.id}:${category}`;
+    if (!force && nearby.cache.has(cacheKey)) {
+      renderNearbyResults(nearby.cache.get(cacheKey), hub, category);
+      return;
+    }
+    nearby.controller = new AbortController();
+    setNearbyStatus(`Loading nearby ${NEARBY_LABELS[category] || 'places'}…`);
+    $('nearby-results').replaceChildren(text('p', `Finding nearby ${NEARBY_LABELS[category] || 'places'}…`, 'empty'));
+    try {
+      const data = await request(
+        `/api/map/hubs/${encodeURIComponent(hub.id)}/nearby?category=${encodeURIComponent(category)}`,
+        { signal: nearby.controller.signal },
+      );
+      if (version !== nearby.version || !$('nearby-panel')) return;
+      if (!Array.isArray(data.places)) throw new Error('Nearby places could not be read. Try again.');
+      nearby.cache.set(cacheKey, data.places);
+      renderNearbyResults(data.places, hub, category);
+    } catch (error) {
+      if (version !== nearby.version || !$('nearby-panel')) return;
+      const msg = error.message === 'Google Maps is not configured.'
+        ? 'Nearby places search is not configured yet. Configure GOOGLE_MAPS_API_KEY with Places API (New) to load live nearby results.'
+        : error.message;
+      $('nearby-results').replaceChildren(text('p', 'Nearby places could not load. Hub parking and bike notes above remain available.', 'empty'));
+      setNearbyStatus(msg, true, true);
+    }
+  }
+
+  function updateNearbyHub(hub) {
+    nearby.hub = hub || null;
+    renderNearbyHubNotes(nearby.hub);
+    void loadNearby(nearby.hub, nearby.category);
+  }
+
+  document.querySelectorAll('.nearby-tab').forEach((button) => {
+    button.addEventListener('click', () => {
+      const category = button.dataset.nearbyCategory;
+      if (!category || category === nearby.category) return;
+      nearby.category = category;
+      document.querySelectorAll('.nearby-tab').forEach((tab) => {
+        tab.setAttribute('aria-pressed', String(tab === button));
+      });
+      void loadNearby(nearby.hub, nearby.category);
+    });
+  });
+
+  $('nearby-retry')?.addEventListener('click', () => {
+    if (nearby.hub) void loadNearby(nearby.hub, nearby.category, { force: true });
+  });
 
   async function initAddressAutocomplete() {
     const key = document.querySelector('.directions-panel').dataset.browserKey;
@@ -641,6 +873,7 @@
         container.append(text('p', 'No feasible itineraries matched your request.', 'empty'));
         return;
       }
+      if (result.serviceDate) container.append(text('p', `Travel date ${result.serviceDate} · Pacific time`, 'muted'));
       result.itineraries.forEach((it) => {
         const card = text('article', '', 'admin-card');
         card.append(
@@ -652,9 +885,25 @@
         }
         const legsList = text('ol', '', 'stops');
         it.legs.forEach((leg) => {
-          const item = text('li', `${leg.mode}: ${leg.origin.name} → ${leg.destination.name} (${leg.departureTime || '--'}–${leg.arrivalTime || '--'}, ${leg.durationMinutes} min, ${leg.timeKind})`);
+          const provider = {
+            bart_api: 'BART timetable', google_transit_schedule: 'Google transit timetable',
+            shuttle_schedule: leg.isScheduled ? 'Company shuttle timetable' : 'Estimated shuttle stop time',
+            google_routes: 'Google route estimate',
+            bart_estimated: 'Estimated BART times', distance_estimate: 'Distance-based estimate',
+          }[leg.source] || (leg.timeKind === 'scheduled' ? 'Scheduled' : 'Estimated');
+          const clock = (instant, fallback) => instant && instant.slice(0, 10) !== result.serviceDate
+            ? `${instant.slice(0, 10)} ${fallback}` : fallback || '--';
+          const item = text('li', `${leg.mode}: ${leg.origin.name} → ${leg.destination.name} (${clock(leg.departureAt, leg.departureTime)}–${clock(leg.arrivalAt, leg.arrivalTime)}, ${leg.durationMinutes} min, ${provider})`);
           if (leg.availableSeats !== null && leg.availableSeats !== undefined) {
             item.append(text('span', ` · ${leg.availableSeats} seats open`, 'muted'));
+          }
+          if (leg.instructions?.length) {
+            const details = document.createElement('details');
+            details.append(text('summary', 'Directions and transfers'));
+            const steps = text('ol', '');
+            leg.instructions.forEach((instruction) => steps.append(text('li', instruction)));
+            details.append(steps);
+            item.append(details);
           }
           legsList.append(item);
         });
@@ -719,13 +968,15 @@
           body: JSON.stringify({
             timeMode: $('commute-time-mode').value,
             targetTime: $('commute-target-time').value,
+            serviceDate: $('commute-service-date').value || undefined,
             preference: $('commute-preference').value,
             modes,
           }),
-        });
+        }, 30000);
         renderItineraries(result);
         $('commute-plan-status').textContent = `${result.itineraries.length} feasible option(s) found.`;
       } catch (err) {
+        $('commute-results').replaceChildren();
         $('commute-plan-status').textContent = err.message;
       }
     });

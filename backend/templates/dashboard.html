@@ -50,6 +50,27 @@
       <div id="schedule"><p class="empty">Choose a pickup hub to see its schedule.</p></div>
     </section>
   </section>
+  <section id="nearby-panel" class="panel nearby-panel" aria-labelledby="nearby-heading">
+    <div class="nearby-header">
+      <div>
+        <p class="eyebrow">AROUND YOUR PICKUP HUB</p>
+        <h2 id="nearby-heading">Parking, transit &amp; nearby places</h2>
+        <p id="nearby-hub-label" class="muted">Choose a pickup hub above to explore parking, transit, and nearby spots.</p>
+      </div>
+      <div class="nearby-tabs" role="group" aria-label="Nearby place categories">
+        <button type="button" class="button compact secondary nearby-tab" data-nearby-category="parking" aria-pressed="true">Parking &amp; Park-and-Ride</button>
+        <button type="button" class="button compact secondary nearby-tab" data-nearby-category="transit" aria-pressed="false">Public transit</button>
+        <button type="button" class="button compact secondary nearby-tab" data-nearby-category="cafe" aria-pressed="false">Cafés</button>
+        <button type="button" class="button compact secondary nearby-tab" data-nearby-category="restaurant" aria-pressed="false">Restaurants</button>
+      </div>
+    </div>
+    <div id="nearby-hub-notes" class="nearby-notes"></div>
+    <div class="nearby-status-row">
+      <p id="nearby-status" class="directions-help" role="status" aria-live="polite">Select a hub to load nearby parking and places.</p>
+      <button id="nearby-retry" type="button" class="button secondary compact" hidden>Try again</button>
+    </div>
+    <div id="nearby-results" class="nearby-grid"><p class="empty">Select a pickup hub to view nearby parking, transit stops, cafés, and restaurants.</p></div>
+  </section>
   <section class="directions-panel panel" aria-labelledby="directions-heading">
     <div class="directions-form-area">
       <p class="eyebrow">GET TO YOUR PICKUP</p>
@@ -66,6 +87,9 @@
           <label><input type="radio" name="travelMode" value="TRANSIT"> Transit</label>
           <label><input type="radio" name="travelMode" value="DRIVE"> Drive</label>
         </fieldset>
+        <label id="transit-departure-label" for="transit-departure" hidden>Transit departure (optional, your local time)
+          <input id="transit-departure" type="datetime-local">
+        </label>
         <p id="directions-error" class="field-error" role="status"></p>
         <button id="get-directions" type="submit" class="button primary" disabled>Get directions</button>
       </form>
@@ -115,10 +139,12 @@
                 </select>
               </div>
               <div>
-                <label for="commute-target-time">Target time</label>
+                <label for="commute-target-time">Target time (Pacific)</label>
                 <input id="commute-target-time" type="time" value="09:00">
               </div>
             </div>
+            <label for="commute-service-date">Travel date (defaults to today in California)</label>
+            <input id="commute-service-date" type="date">
             <label for="commute-preference">Rank options by</label>
             <select id="commute-preference">
               <option value="fastest">Fastest commute</option>

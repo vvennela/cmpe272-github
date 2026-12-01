@@ -21,6 +21,7 @@ async function setup(t, directionsResponse, browserMap = false, authenticated = 
     calls.push({url,options});
     if (url.endsWith('/network')) return {ok:true,json:async()=>({hubs:[hub,other],routes:[networkRoute]})};
     if (url.endsWith('/shuttles')) return {ok:true,json:async()=>({shuttles:[{id:'5',position:{lat:37.36,lng:-122.02}}]})};
+    if (url.includes('/nearby')) return {ok:true,json:async()=>({places:[]})};
     return directionsResponse ? directionsResponse(url, options) : {ok:true,json:async()=>({routes:[route]})};
   };
   const $ = (id) => w.document.getElementById(id);
@@ -236,4 +237,40 @@ test('employee commute stop preview reuses Google map and clears on hub change',
   assert.ok(preview);
   $('hub-list').children[1].click();
   assert.equal(preview.map,null);
+});
+
+test('employee sees an estimate for an interpolated shuttle stop and a date for an overnight arrival', async (t) => {
+  const trip = {
+    rank: 1, scenario: 'Shuttle', departureTime: '23:55', arrivalTime: '00:10', totalDurationMinutes: 15,
+    transferCount: 0, walkingDistanceMeters: 0, legs: [{
+      mode: 'SHUTTLE', origin: {name: 'Intermediate stop'}, destination: {name: 'Office'},
+      departureTime: '23:55', arrivalTime: '00:10', departureAt: '2026-11-30T23:55:00-08:00',
+      arrivalAt: '2026-12-01T00:10:00-08:00', durationMinutes: 15, timeKind: 'estimated',
+      source: 'shuttle_schedule', isScheduled: false,
+    }],
+  };
+  const { $, w } = await setup(t, async (url) => ({ok: true, json: async () => url.endsWith('/profile')
+    ? {home: {}, nearbyHubs: []} : {serviceDate: '2026-11-30', itineraries: [trip]}}), true, true);
+  $('commute-plan-form').dispatchEvent(new w.Event('submit', {cancelable: true}));
+  await tick();
+  await tick();
+  const description = $('commute-results').querySelector('li').textContent;
+  assert.match(description, /Estimated shuttle stop time/);
+  assert.match(description, /2026-12-01 00:10/);
+});
+
+test('finding another address at the same hub clears the previous trip', async t => {
+  const origin = {lat: 37.38, lng: -122.01, formattedAddress: '2 Main St'};
+  const { $, w, submit } = await setup(t, async url => ({
+    ok: true, json: async () => url.endsWith('/nearest') ? {hub, origin, distanceKm: 2} : {routes: [route]},
+  }), true);
+  submit('1 Main St');
+  await tick(); await tick();
+  assert.equal($('show-route').hidden, false);
+  $('nearest-address').value = '2 Main St';
+  $('street-address').dispatchEvent(new w.Event('submit', {cancelable: true}));
+  await tick(); await tick();
+  assert.equal($('show-route').hidden, true);
+  assert.equal($('directions-results').querySelector('.directions-summary'), null);
+  assert.equal($('directions-origin').value, '2 Main St');
 });

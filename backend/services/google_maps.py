@@ -28,12 +28,16 @@ def google_post(host, path, body, fields, result_key):
         response = connection.getresponse()
         if response.status in (401, 403, 429):
             raise ServiceUnavailable("Google Maps access or quota is unavailable.")
+        if response.status >= 500:
+            raise ServiceUnavailable("Google Maps is temporarily unavailable.")
         if response.status != 200:
             raise BadGateway("Google Maps could not complete the request.")
         data = json.loads(response.read())
     except TimeoutError:
         raise GatewayTimeout("Google Maps timed out.") from None
-    except (OSError, HTTPException, ValueError):
+    except (OSError, HTTPException):
+        raise ServiceUnavailable("Google Maps connection is unavailable.") from None
+    except ValueError:
         raise BadGateway("Invalid or unavailable Google Maps response.") from None
     finally:
         connection.close()
@@ -52,11 +56,18 @@ def waypoint(position):
 
 
 def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimize=False,
-                   alternatives=False, steps=False):
+                   alternatives=False, steps=False, arrival_time=None, transit_modes=(), departure_time=None):
     body = {"origin": waypoint(origin), "destination": waypoint(destination), "travelMode": mode}
     fields = ROUTE_FIELDS
     if mode == "DRIVE":
         body["routingPreference"] = "TRAFFIC_AWARE"
+    if mode == "TRANSIT":
+        if departure_time is not None:
+            body["departureTime"] = departure_time.isoformat()
+        if arrival_time is not None:
+            body["arrivalTime"] = arrival_time.isoformat()
+        if transit_modes:
+            body["transitPreferences"] = {"allowedTravelModes": list(transit_modes)}
     if intermediate:
         body["intermediates"] = [waypoint(stop) for stop in intermediate]
     if alternatives:
@@ -66,7 +77,7 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
         fields += ",routes.optimizedIntermediateWaypointIndex"
     if steps:
         body.update(languageCode="en-US", units="METRIC")
-        fields += ",routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.travelMode"
+        fields += ",routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.travelMode,routes.legs.steps.staticDuration"
     return google_post("routes.googleapis.com", "/directions/v2:computeRoutes", body, fields, "routes")
 
 
@@ -103,7 +114,7 @@ def nearby_places(center, category):
             "center": {"latitude": center["lat"], "longitude": center["lng"]}, "radius": 1000,
         }},
     }
-    fields = "places.id,places.displayName,places.location,places.formattedAddress,places.googleMapsUri,places.attributions"
+    fields = "places.id,places.displayName,places.location,places.formattedAddress,places.googleMapsUri,places.attributions,places.types"
     if category == "parking":
         fields += ",places.parkingOptions"
     return google_post("places.googleapis.com", "/v1/places:searchNearby", body, fields, "places")

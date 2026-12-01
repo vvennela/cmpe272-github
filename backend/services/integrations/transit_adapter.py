@@ -1,9 +1,13 @@
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from math import ceil, isfinite
 from typing import Optional
 
-from werkzeug.exceptions import HTTPException
+from flask import g, has_request_context
+from werkzeug.exceptions import GatewayTimeout, HTTPException, ServiceUnavailable
 
 from backend.services import google_maps
+from backend.services.commute_planner.transfer_validator import PACIFIC
 from backend.services.geo import distance_km
 
 
@@ -20,12 +24,13 @@ class NormalizedSegment:
     distance_meters: int
     instructions: list[str] = field(default_factory=list)
     polyline: Optional[str] = None
-    departure_time: Optional[str] = None
-    arrival_time: Optional[str] = None
+    departure_time: Optional[datetime] = None
+    arrival_time: Optional[datetime] = None
     line_name: Optional[str] = None
     is_scheduled: bool = False
     source: str = "google_routes"
     warning: Optional[str] = None
+    internal_transfers: int = 0
 
 
 def _parse_duration_minutes(duration_str):
@@ -33,9 +38,11 @@ def _parse_duration_minutes(duration_str):
         return None
     try:
         seconds = float(duration_str[:-1])
-        return max(1, int(round(seconds / 60)))
     except ValueError:
         return None
+    if not isfinite(seconds) or seconds < 0:
+        return None
+    return max(1, ceil(seconds / 60))
 
 
 def estimate_segment(mode, origin, destination, origin_name, destination_name):
@@ -62,12 +69,79 @@ def estimate_segment(mode, origin, destination, origin_name, destination_name):
     )
 
 
-def route_segment(mode, origin, destination, *, origin_name="Origin", destination_name="Destination", allow_estimate=True):
+def _stop_time(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return instant.astimezone(timezone.utc) if instant.tzinfo else None
+
+
+def _walk_duration(step):
+    value = step.get("staticDuration")
+    if not isinstance(value, str) or not value.endswith("s"):
+        return None
+    try:
+        seconds = float(value[:-1])
+    except ValueError:
+        return None
+    if not isfinite(seconds) or not 0 <= seconds < 86400:
+        return None
+    return timedelta(seconds=seconds)
+
+
+def _transit_bounds(steps):
+    """Anchor both door-to-door times to actual stop times, including access/egress walks."""
+    start = end = None
+    walking = timedelta()
+    for step in steps:
+        if step.get("travelMode") != "TRANSIT" and not step.get("transitDetails"):
+            duration = _walk_duration(step)
+            if duration is None:
+                return None
+            walking += duration
+            continue
+        stops = (step.get("transitDetails") or {}).get("stopDetails") or {}
+        departs = _stop_time(stops.get("departureTime"))
+        arrives = _stop_time(stops.get("arrivalTime"))
+        if departs is None or arrives is None:
+            return None
+        if arrives < departs or (end is not None and end + walking > departs):
+            raise ValueError("Inconsistent provider transit connections.")
+        if start is None:
+            start = departs - walking
+        end = arrives
+        walking = timedelta()
+    return (start, end + walking) if end is not None else None
+
+
+def _stop_label(stop, instant):
+    name = (stop or {}).get("name")
+    at = _stop_time(instant)
+    if at:
+        return f"{name or 'stop'} at {at.astimezone(PACIFIC):%H:%M}"
+    return name
+
+
+def route_segment(mode, origin, destination, *, origin_name="Origin", destination_name="Destination",
+                  allow_estimate=True, arrive_by=None):
     """Fetch a single normalized leg from Google Routes API, with optional distance fallback."""
     google_mode = "TRANSIT" if mode == "BUS" else mode
     try:
-        routes = google_maps.compute_routes(origin, destination, google_mode, steps=True)
+        if has_request_context() and g.get("routes_unavailable"):
+            raise ServiceUnavailable(g.routes_unavailable)
+        options = {}
+        if google_mode == "TRANSIT":
+            if arrive_by is not None:
+                options["arrival_time"] = arrive_by
+            if mode == "BUS":
+                options["transit_modes"] = ("BUS",)
+        routes = google_maps.compute_routes(origin, destination, google_mode, steps=True, **options)
     except (HTTPException, OSError) as exc:
+        if has_request_context() and isinstance(exc, (OSError, ServiceUnavailable, GatewayTimeout)):
+            g.routes_unavailable = getattr(exc, "description", None) or "Routing provider unavailable."
         if not allow_estimate:
             raise
         seg = estimate_segment(mode, origin, destination, origin_name, destination_name)
@@ -79,26 +153,49 @@ def route_segment(mode, origin, destination, *, origin_name="Origin", destinatio
         return None
 
     route = routes[0]
-    duration_min = _parse_duration_minutes(route.get("duration")) or 1
+    duration_min = _parse_duration_minutes(route.get("duration"))
     distance_m = int(route.get("distanceMeters") or 0)
     polyline = (route.get("polyline") or {}).get("encodedPolyline")
 
     instructions = []
     line_names = []
-    for leg in route.get("legs") or []:
-        for step in leg.get("steps") or []:
-            transit = step.get("transitDetails")
-            if transit:
-                line = (transit.get("transitLine") or {}).get("nameShort") or (transit.get("transitLine") or {}).get("name")
-                if line:
-                    line_names.append(line)
-                dep = ((transit.get("stopDetails") or {}).get("departureStop") or {}).get("name")
-                arr = ((transit.get("stopDetails") or {}).get("arrivalStop") or {}).get("name")
-                instructions.append(
-                    f"Take {line or 'transit'}{f' from {dep}' if dep else ''}{f' to {arr}' if arr else ''}."
-                )
-            elif (step.get("navigationInstruction") or {}).get("instructions"):
-                instructions.append(step["navigationInstruction"]["instructions"])
+    steps = [step for leg in route.get("legs") or [] for step in leg.get("steps") or []]
+    for step in steps:
+        transit = step.get("transitDetails")
+        if transit:
+            line = (transit.get("transitLine") or {}).get("nameShort") or (transit.get("transitLine") or {}).get("name")
+            if line:
+                line_names.append(line)
+            stops = transit.get("stopDetails") or {}
+            dep = _stop_label(stops.get("departureStop"), stops.get("departureTime"))
+            arr = _stop_label(stops.get("arrivalStop"), stops.get("arrivalTime"))
+            instructions.append(
+                f"Take {line or 'transit'}{f' from {dep}' if dep else ''}{f' to {arr}' if arr else ''}."
+            )
+        elif (step.get("navigationInstruction") or {}).get("instructions"):
+            instructions.append(step["navigationInstruction"]["instructions"])
+
+    bounds = None
+    transit_steps = [s for s in steps if s.get("travelMode") == "TRANSIT" or s.get("transitDetails")]
+    warning = None
+    if google_mode == "TRANSIT":
+        if not transit_steps:
+            return None  # Google can return an entirely pedestrian route for a transit request.
+        try:
+            bounds = _transit_bounds(steps)
+        except ValueError:
+            return None
+        if bounds is None:
+            warning = "Google Routes supplied a travel duration without a complete transit schedule. Times are estimated."
+        else:
+            duration_min = max(1, ceil((bounds[1] - bounds[0]).total_seconds() / 60))
+
+    if duration_min is None:
+        if not allow_estimate:
+            return None
+        segment = estimate_segment(mode, origin, destination, origin_name, destination_name)
+        segment.warning = "Google Routes returned no travel duration. Using a distance-based estimate."
+        return segment
 
     return NormalizedSegment(
         mode=mode,
@@ -111,8 +208,12 @@ def route_segment(mode, origin, destination, *, origin_name="Origin", destinatio
         instructions=instructions,
         polyline=polyline,
         line_name=", ".join(dict.fromkeys(line_names)) if line_names else None,
-        is_scheduled=False,
-        source="google_routes",
+        departure_time=bounds[0] if bounds else None,
+        arrival_time=bounds[1] if bounds else None,
+        is_scheduled=bounds is not None,
+        source="google_transit_schedule" if bounds else "google_routes",
+        warning=warning,
+        internal_transfers=max(0, len(transit_steps) - 1),
     )
 
 

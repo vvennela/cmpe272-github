@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, time, timedelta
 
 from backend.services.commute_planner.itinerary import (
     BartLeg,
@@ -14,9 +14,9 @@ from backend.services.commute_planner.schedule_matcher import (
 )
 from backend.services.commute_planner.transfer_validator import (
     MIN_TRANSFER_BUFFER_MINUTES,
-    add_minutes,
+    PACIFIC,
     matches_time_constraint,
-    subtract_minutes,
+    service_instant,
     validate_transfer,
 )
 from backend.services.geo import distance_km
@@ -27,16 +27,60 @@ MAX_WALK_LEG_KM = 2.5
 MAX_WORK_LAST_MILE_KM = 2.5
 
 
-def _fmt_time(t):
-    return t.strftime("%H:%M") if t is not None else None
+def _fmt_time(instant):
+    return instant.astimezone(PACIFIC).strftime("%H:%M")
 
 
-def _duration_min(start_t, end_t):
-    s = datetime.combine(datetime.today(), start_t)
-    e = datetime.combine(datetime.today(), end_t)
-    if e < s:
-        e += timedelta(days=1)
-    return max(1, int((e - s).total_seconds() // 60))
+def _leg_times(departure, arrival):
+    return {
+        "departure_time": _fmt_time(departure),
+        "arrival_time": _fmt_time(arrival),
+        "departure_at": departure.astimezone(PACIFIC).isoformat(),
+        "arrival_at": arrival.astimezone(PACIFIC).isoformat(),
+    }
+
+
+def _connections(route, hub_id, ctx, service_date):
+    terminal = resolve_alighting_point(route, ctx.work_coords)
+    if terminal is None:
+        return
+    # The service day is the day the shuttle starts its route. Clock times earlier
+    # than the route origin belong to the next calendar day on overnight routes.
+    def stop_instant(clock):
+        day = service_date + timedelta(days=int(clock < route.departure_time))
+        return service_instant(day, clock)
+
+    for stop in find_boarding_options_for_hub(route, hub_id):
+        boarding = dict(stop, departureTime=stop_instant(stop["departureTime"]))
+        alighting = dict(terminal, arrivalTime=stop_instant(terminal["arrivalTime"]))
+        if alighting["arrivalTime"] < boarding["departureTime"]:
+            continue
+        tail, work_arrival = _build_shuttle_and_last_mile(route, boarding, alighting, ctx)
+        if tail:
+            yield boarding, tail, work_arrival
+
+
+def _first_mile(mode, origin, destination, destination_name, next_departure):
+    deadline = next_departure - timedelta(minutes=MIN_TRANSFER_BUFFER_MINUTES)
+    segment = transit_adapter.route_segment(
+        mode, origin, destination, origin_name="Home", destination_name=destination_name,
+        arrive_by=deadline if mode == "BUS" else None,
+    )
+    if segment is None:
+        return None
+    arrival = segment.arrival_time or deadline
+    departure = segment.departure_time or arrival - timedelta(minutes=segment.duration_minutes)
+    feasible, wait = validate_transfer(arrival, next_departure)
+    if not feasible:
+        return None
+    return _leg_from_segment(segment, departure, arrival), wait, departure
+
+
+def _bart_instant(trip, event):
+    day = trip[event + "Date"]
+    if isinstance(day, str):
+        day = date.fromisoformat(day)
+    return service_instant(day, trip[event + "Time"])
 
 
 def _build_shuttle_and_last_mile(route, boarding, alighting, ctx):
@@ -45,7 +89,7 @@ def _build_shuttle_and_last_mile(route, boarding, alighting, ctx):
     riders = len(route.employees)
     available_seats = max(0, capacity - riders)
 
-    shuttle_duration = _duration_min(boarding["departureTime"], alighting["arrivalTime"])
+    shuttle_duration = int((alighting["arrivalTime"] - boarding["departureTime"]).total_seconds() // 60)
     shuttle_dist_m = int(round(distance_km(boarding["coords"], alighting["coords"]) * 1000))
     stop_names = [boarding["name"]] + [s.name for s in route.stops if s.name != boarding["name"]]
     instructions = [
@@ -60,15 +104,14 @@ def _build_shuttle_and_last_mile(route, boarding, alighting, ctx):
         destination={"name": alighting["name"], "address": alighting["address"], **alighting["coords"]},
         duration_minutes=shuttle_duration,
         distance_meters=shuttle_dist_m,
-        departure_time=_fmt_time(boarding["departureTime"]),
-        arrival_time=_fmt_time(alighting["arrivalTime"]),
+        **_leg_times(boarding["departureTime"], alighting["arrivalTime"]),
         instructions=instructions,
         is_scheduled=boarding["isScheduled"],
         line_name=route.name or f"Route {route.id}",
         shuttle_id=route.shuttle_id,
         route_id=route.id,
         available_seats=available_seats,
-        source="shuttle_schedule",
+        source="shuttle_schedule" if boarding["isScheduled"] else "shuttle_estimate",
         warning="Shuttle currently at full assigned capacity." if available_seats == 0 else None,
     )
 
@@ -88,14 +131,13 @@ def _build_shuttle_and_last_mile(route, boarding, alighting, ctx):
     if walk_seg is None:
         return None, None
 
-    work_arr = add_minutes(alighting["arrivalTime"], walk_seg.duration_minutes)
+    work_arr = alighting["arrivalTime"] + timedelta(minutes=walk_seg.duration_minutes)
     last_leg = WalkLeg(
         origin={"name": alighting["name"], "address": alighting["address"], **alighting["coords"]},
         destination={"name": ctx.work_name, "address": ctx.work_address, **ctx.work_coords},
         duration_minutes=walk_seg.duration_minutes,
         distance_meters=walk_seg.distance_meters,
-        departure_time=_fmt_time(alighting["arrivalTime"]),
-        arrival_time=_fmt_time(work_arr),
+        **_leg_times(alighting["arrivalTime"], work_arr),
         instructions=walk_seg.instructions or [f"Walk to {ctx.work_name}."],
         polyline=walk_seg.polyline,
         is_scheduled=False,
@@ -112,19 +154,21 @@ def _leg_from_segment(seg, dep_t, arr_t):
         destination={"name": seg.destination_name, **seg.destination_coords},
         duration_minutes=seg.duration_minutes,
         distance_meters=seg.distance_meters,
-        departure_time=_fmt_time(dep_t),
-        arrival_time=_fmt_time(arr_t),
+        **_leg_times(dep_t, arr_t),
         instructions=seg.instructions,
         polyline=seg.polyline,
         line_name=seg.line_name,
         is_scheduled=seg.is_scheduled,
         source=seg.source,
         warning=seg.warning,
+        internal_transfers=seg.internal_transfers,
     )
 
 
-def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes):
+def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes, service_date):
     """Compose feasible multimodal itineraries across core shuttle + transit scenarios."""
+    if target_time is not None:
+        target_time = service_instant(service_date, target_time)
     itineraries = []
     seen_signatures = set()
 
@@ -144,14 +188,7 @@ def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes):
             home_to_hub_km = distance_km(ctx.home_coords, hub_coords)
 
             for route in ctx.active_routes:
-                alighting = resolve_alighting_point(route, ctx.work_coords)
-                if not alighting:
-                    continue
-                for boarding in find_boarding_options_for_hub(route, hub.id):
-                    tail_legs, work_arr = _build_shuttle_and_last_mile(route, boarding, alighting, ctx)
-                    if not tail_legs:
-                        continue
-
+                for boarding, tail_legs, work_arr in _connections(route, hub.id, ctx, service_date):
                     for mode in ("WALK", "BUS", "DRIVE"):
                         if mode not in allowed_modes:
                             continue
@@ -160,24 +197,10 @@ def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes):
                         if mode == "BUS" and home_to_hub_km < 0.4:
                             continue
 
-                        seg = transit_adapter.route_segment(
-                            mode,
-                            ctx.home_coords,
-                            hub_coords,
-                            origin_name="Home",
-                            destination_name=boarding["name"],
-                        )
-                        if seg is None:
+                        first = _first_mile(mode, ctx.home_coords, hub_coords, boarding["name"], boarding["departureTime"])
+                        if first is None:
                             continue
-
-                        # Schedule first-mile departure with buffer so the employee catches the shuttle.
-                        hub_arr = subtract_minutes(boarding["departureTime"], MIN_TRANSFER_BUFFER_MINUTES)
-                        dep_t = subtract_minutes(hub_arr, seg.duration_minutes)
-                        feasible, wait_min = validate_transfer(hub_arr, boarding["departureTime"])
-                        if not feasible:
-                            continue
-
-                        first_leg = _leg_from_segment(seg, dep_t, hub_arr)
+                        first_leg, wait_min, dep_t = first
                         scenario = f"Home -> {mode.title()} -> Company Shuttle -> Work"
                         add_if_valid(scenario, [first_leg, *tail_legs], wait_min, dep_t, work_arr)
 
@@ -194,14 +217,7 @@ def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes):
                 hub = conn["hub"]
 
                 for route in ctx.active_routes:
-                    alighting = resolve_alighting_point(route, ctx.work_coords)
-                    if not alighting:
-                        continue
-                    for boarding in find_boarding_options_for_hub(route, hub.id):
-                        tail_legs, work_arr = _build_shuttle_and_last_mile(route, boarding, alighting, ctx)
-                        if not tail_legs:
-                            continue
-
+                    for boarding, tail_legs, work_arr in _connections(route, hub.id, ctx, service_date):
                         # Validate walking transfer from BART exit station to configured pickup hub.
                         if conn["stationToHubKm"] > MAX_WALK_LEG_KM:
                             continue
@@ -216,20 +232,22 @@ def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes):
                             continue
 
                         # Must arrive at BART exit early enough to walk + buffer before shuttle departs.
-                        latest_bart_arr = subtract_minutes(
-                            boarding["departureTime"],
-                            transfer_seg.duration_minutes + MIN_TRANSFER_BUFFER_MINUTES,
+                        latest_bart_arr = boarding["departureTime"] - timedelta(
+                            minutes=transfer_seg.duration_minutes + MIN_TRANSFER_BUFFER_MINUTES,
                         )
+                        target_local = latest_bart_arr.astimezone(PACIFIC)
                         bart_trip = bart_adapter.get_bart_trip(
-                            home_station,
-                            dest_station,
-                            target_time=latest_bart_arr,
-                            time_mode="arrive_by",
+                            home_station, dest_station, target_time=target_local.time(),
+                            time_mode="arrive_by", service_date=target_local.date(),
                         )
                         if bart_trip is None:
                             continue
 
-                        hub_arr = add_minutes(bart_trip["arrivalTime"], transfer_seg.duration_minutes)
+                        bart_dep = _bart_instant(bart_trip, "departure")
+                        bart_arr = _bart_instant(bart_trip, "arrival")
+                        if bart_arr < bart_dep:
+                            continue
+                        hub_arr = bart_arr + timedelta(minutes=transfer_seg.duration_minutes)
                         feasible, shuttle_wait = validate_transfer(hub_arr, boarding["departureTime"])
                         if not feasible:
                             continue
@@ -239,15 +257,15 @@ def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes):
                             destination={"name": f"{dest_station.name} BART", "code": dest_station.code, **conn["stationCoords"]},
                             duration_minutes=bart_trip["durationMinutes"],
                             distance_meters=bart_trip["distanceMeters"],
-                            departure_time=_fmt_time(bart_trip["departureTime"]),
-                            arrival_time=_fmt_time(bart_trip["arrivalTime"]),
-                            instructions=[f"Take BART from {home_station.name} to {dest_station.name}."],
+                            **_leg_times(bart_dep, bart_arr),
+                            instructions=bart_trip.get("instructions") or [f"Take BART from {home_station.name} to {dest_station.name}."],
                             is_scheduled=bart_trip["isScheduled"],
                             line_name="BART",
+                            internal_transfers=bart_trip.get("transferCount", 0),
                             source=bart_trip["source"],
                             warning=bart_trip["warning"],
                         )
-                        transfer_walk_leg = _leg_from_segment(transfer_seg, bart_trip["arrivalTime"], hub_arr)
+                        transfer_walk_leg = _leg_from_segment(transfer_seg, bart_arr, hub_arr)
 
                         for first_mode in ("WALK", "BUS"):
                             if first_mode not in allowed_modes:
@@ -256,23 +274,12 @@ def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes):
                                 continue
                             if first_mode == "BUS" and home_to_bart_km < 0.4:
                                 continue
-                            first_seg = transit_adapter.route_segment(
-                                first_mode,
-                                ctx.home_coords,
-                                home_st_coords,
-                                origin_name="Home",
-                                destination_name=f"{home_station.name} BART",
+                            first = _first_mile(
+                                first_mode, ctx.home_coords, home_st_coords, f"{home_station.name} BART", bart_dep,
                             )
-                            if first_seg is None:
+                            if first is None:
                                 continue
-
-                            st_arr = subtract_minutes(bart_trip["departureTime"], MIN_TRANSFER_BUFFER_MINUTES)
-                            dep_t = subtract_minutes(st_arr, first_seg.duration_minutes)
-                            bart_ok, bart_wait = validate_transfer(st_arr, bart_trip["departureTime"])
-                            if not bart_ok:
-                                continue
-
-                            first_leg = _leg_from_segment(first_seg, dep_t, st_arr)
+                            first_leg, bart_wait, dep_t = first
                             scenario = f"Home -> {first_mode.title()} -> BART -> {boarding['name']} -> Company Shuttle -> Work"
                             add_if_valid(
                                 scenario,
@@ -292,13 +299,13 @@ def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes):
             destination_name=ctx.work_name,
         )
         if drive_seg is not None:
-            anchor = target_time or datetime.strptime("09:00", "%H:%M").time()
+            anchor = target_time or service_instant(service_date, time(9))
             if time_mode == "arrive_by":
                 arr_t = anchor
-                dep_t = subtract_minutes(arr_t, drive_seg.duration_minutes)
+                dep_t = arr_t - timedelta(minutes=drive_seg.duration_minutes)
             else:
                 dep_t = anchor
-                arr_t = add_minutes(dep_t, drive_seg.duration_minutes)
+                arr_t = dep_t + timedelta(minutes=drive_seg.duration_minutes)
             add_if_valid(
                 "Home -> Drive -> Work",
                 [_leg_from_segment(drive_seg, dep_t, arr_t)],
