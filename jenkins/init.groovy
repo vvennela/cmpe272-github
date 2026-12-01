@@ -31,7 +31,7 @@ if (!(jenkins.securityRealm instanceof HudsonPrivateSecurityRealm)) {
 def authorization = new FullControlOnceLoggedInAuthorizationStrategy()
 authorization.setAllowAnonymousRead(false)
 jenkins.setAuthorizationStrategy(authorization)
-jenkins.setNumExecutors(1)
+jenkins.setNumExecutors(0)
 jenkins.setSlaveAgentPort(-1)
 JenkinsLocationConfiguration.get().setUrl('http://localhost:8080/')
 
@@ -48,23 +48,36 @@ def github = GlobalConfiguration.all().get(GitHubPluginConfig.class)
 github.setHookSecretConfig(new HookSecretConfig(credential.id))
 github.save()
 
-if (jenkins.getItem('jenkinsJob') == null) {
-    def job = jenkins.createProject(FreeStyleProject.class, 'jenkinsJob')
-    job.setDescription('Build main after GitHub pushes: validate README and archive tracked source. Replace the build command when application code is added.')
-    job.setScm(new GitSCM(
-        [new UserRemoteConfig('https://github.com/vvennela/cmpe272-github.git', null, null, null)],
-        [new BranchSpec('*/main')], false, [], null, null, []))
-    job.addTrigger(new GitHubPushTrigger())
-    job.setQuietPeriod(0)
-    job.setBuildDiscarder(new LogRotator(-1, 20, -1, 10))
-    job.buildersList.add(new Shell('''set -eu
-test -s README.md
-mkdir -p dist
-git archive --format=tar.gz --output=dist/cmpe272-github.tar.gz HEAD
-git rev-parse HEAD > dist/commit.txt
-echo "Built source archive successfully."
-'''))
-    job.publishersList.add(new ArtifactArchiver('dist/*'))
-    job.save()
+def label = 'shuttle-tests'
+if (!jenkins.getNode(label)) {
+    def agent = new hudson.slaves.DumbSlave(label, '/home/tester',
+        new hudson.slaves.JNLPLauncher(true))
+    agent.setNumExecutors(1)
+    agent.setMode(hudson.model.Node.Mode.EXCLUSIVE)
+    jenkins.addNode(agent)
 }
+new File('/run/agent/secret').text = jenkins.getNode(label).toComputer().getJnlpMac()
+
+def job = jenkins.getItem('jenkinsJob') ?: jenkins.createProject(FreeStyleProject.class, 'jenkinsJob')
+job.setDescription('Test main with PostgreSQL and Chromium. Deploy the tested revision when a target is configured.')
+job.setAssignedLabel(jenkins.getLabel(label))
+job.setScm(new GitSCM(
+    [new UserRemoteConfig('https://github.com/vvennela/cmpe272-github.git', null, null, null)],
+    [new BranchSpec('*/main')], false, [], null, null, []))
+job.addTrigger(new GitHubPushTrigger())
+job.addTrigger(new hudson.triggers.SCMTrigger('H/5 * * * *'))
+job.setConcurrentBuild(false)
+job.setBuildDiscarder(new LogRotator(-1, 20, -1, 10))
+job.buildersList.clear()
+job.buildersList.add(new Shell('''set -eu
+sh ci/run.sh
+mkdir -p dist
+git rev-parse HEAD > dist/commit.txt
+if [ -s /run/deploy/render-hook ]; then
+    python deploy/release.py
+fi
+'''))
+job.publishersList.clear()
+job.publishersList.add(new ArtifactArchiver('dist/commit.txt'))
+job.save()
 jenkins.save()

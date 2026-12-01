@@ -8,6 +8,8 @@ for name in admin-password webhook-secret; do
     openssl rand -hex 32 > ".secrets/$name"
   fi
 done
-docker compose up -d --build
+mkdir -p .secrets/deploy
+docker build -t shuttlescope-ci:local -f ci/Dockerfile .
+docker compose -p shuttlescope-ci -f jenkins/compose.yml up -d --build
 echo 'Jenkins: http://localhost:8080/job/jenkinsJob/'
 echo 'Username: admin; password is in .secrets/admin-password'
