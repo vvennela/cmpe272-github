@@ -16,7 +16,7 @@ services:
       retries: 5
 
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5435:5432"
     
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -34,7 +34,7 @@ services:
         required: false
 
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5272:5000"
     
     volumes:
       - ./backend:/app/backend
@@ -48,7 +48,7 @@ services:
 volumes:
   postgres_data:
 
-    
+
 
 
 

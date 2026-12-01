@@ -43,6 +43,23 @@ async function setup(t, directionsResponse, browserMap = false) {
   return {w,$,calls,submit,maps};
 }
 
+test('street address is submitted alongside coordinate lookup',async(t)=>{
+  const {$,w,calls}=await setup(t,async(url,options)=>{
+    if(url.endsWith('/hubs/nearest')) return {ok:true,json:async()=>({
+      hub:{id:'2',name:'Berryessa',address:'Main St',position:{lat:37.37,lng:-122}},
+      distanceKm:5,
+      origin:{lat:37.38,lng:-122.01,formattedAddress:'1 Main St, Test City'}
+    })};
+    return {ok:true,json:async()=>({routes:[route]})};
+  });
+  $('nearest-address').value='1 Main St';
+  $('street-address').dispatchEvent(new w.Event('submit',{cancelable:true})); await tick(); await tick();
+  const sent=calls.find(c=>c.url.endsWith('/hubs/nearest'));
+  assert.deepEqual(JSON.parse(sent.options.body),{address:'1 Main St'});
+  assert.match($('location-status').textContent,/Berryessa is 5 km/);
+  assert.match($('location-status').textContent,/1 Main St, Test City/);
+});
+
 test('blank address focuses the input without a billable directions request',async(t)=>{
   const {$,submit,calls,w}=await setup(t);
   submit('   ');
