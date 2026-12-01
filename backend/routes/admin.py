@@ -64,6 +64,13 @@ def get_employees():
     return {"employees": admin_service.list_employees(search=request.args.get("q"))}
 
 
+@admin_bp.post("/api/admin/employees")
+@roles_required("ADMIN")
+def post_employee():
+    _require_csrf()
+    return {"employee": admin_service.create_employee(_json_body())}, 201
+
+
 @admin_bp.get("/api/admin/employees/<int:user_id>")
 @roles_required("ADMIN")
 def get_employee(user_id):

@@ -257,6 +257,11 @@ import { initFleetPlanner } from "./fleet_planner.js";
       populateSelect($('route-origin'), activeLocs, (l) => `${l.name} (#${l.id})`);
       populateSelect($('route-destination'), activeLocs, (l) => `${l.name} (#${l.id})`, 'Use company / end stop');
 
+      $('metric-hubs').textContent = String(state.locations.filter((location) => location.isActive).length);
+      $('metric-shuttles').textContent = String(state.shuttles.filter((shuttle) => shuttle.isActive).length);
+      $('metric-routes').textContent = String(state.routes.filter((route) => route.isActive).length);
+      $('metric-employees').textContent = String(state.employees.length);
+
       renderMonitoring();
       renderShuttles();
       renderLocations();
@@ -449,6 +454,35 @@ import { initFleetPlanner } from "./fleet_planner.js";
 
   $('admin-refresh').addEventListener('click', loadAll);
   $('employee-search-form').addEventListener('submit', (e) => { e.preventDefault(); loadAll(); });
+  $('employee-create-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const submit = form.querySelector('button[type="submit"]');
+    const status = $('employee-create-status');
+    status.textContent = '';
+    submit.disabled = true;
+    try {
+      await api('/api/admin/employees', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('employee-create-name').value.trim(),
+          email: $('employee-create-email').value.trim(),
+          address: $('employee-create-address').value.trim(),
+          latitude: $('employee-create-lat').value || null,
+          longitude: $('employee-create-lng').value || null,
+          password: $('employee-create-password').value,
+        }),
+      });
+      form.reset();
+      $('employee-search').value = '';
+      status.textContent = 'Employee account created. Share the initial password securely.';
+      await loadAll();
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      submit.disabled = false;
+    }
+  });
 
   $('company-form').addEventListener('submit', async (e) => {
     e.preventDefault();

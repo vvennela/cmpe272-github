@@ -1,10 +1,13 @@
 from datetime import time
 
+from email_validator import EmailNotValidError, validate_email
 from flask import current_app
+from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
 from werkzeug.exceptions import BadRequest, Conflict, HTTPException, NotFound
 
 from backend.database import db
-from backend.models import User
+from backend.models import Employee, User
 from backend.repositories import (
     company_repository,
     employee_repository,
@@ -179,6 +182,56 @@ def list_drivers():
 
 def list_employees(search=None):
     return [serialize_employee_user(u) for u in employee_repository.list_employees(search=search, include_inactive=True)]
+
+
+def create_employee(data):
+    name = data.get("name")
+    address = data.get("address")
+    email_raw = data.get("email")
+    password = data.get("password")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+        raise BadRequest("Name must be 1 to 100 characters.")
+    if not isinstance(address, str) or not address.strip() or len(address.strip()) > 500:
+        raise BadRequest("Address must be 1 to 500 characters.")
+    if not isinstance(email_raw, str) or not email_raw.strip() or len(email_raw.strip()) > 254:
+        raise BadRequest("Enter a valid email address.")
+    try:
+        email = validate_email(
+            email_raw.strip(), check_deliverability=False, allow_smtputf8=False
+        ).ascii_email.lower()
+    except EmailNotValidError as exc:
+        raise BadRequest("Enter a valid email address.") from exc
+    if not isinstance(password, str) or not 15 <= len(password) <= 128:
+        raise BadRequest("Password must be between 15 and 128 characters.")
+    if user_repository.get_by_email(email) is not None:
+        raise Conflict("An account already uses this email address.")
+
+    address = address.strip()
+    try:
+        latitude, longitude = _resolve_coords(
+            address, data.get("latitude"), data.get("longitude"), required=False
+        )
+    except BadRequest:
+        raise
+
+    user = User(
+        name=name.strip(),
+        address=address,
+        email=email,
+        role="EMPLOYEE",
+        latitude=latitude,
+        longitude=longitude,
+    )
+    user.set_password(password)
+    db.session.add(user)
+    try:
+        db.session.flush()
+        db.session.add(Employee(user_id=user.id))
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise Conflict("An account already uses this email address.") from exc
+    return serialize_employee_user(user_repository.get_user_with_employee(user.id))
 
 
 def get_employee(user_id):

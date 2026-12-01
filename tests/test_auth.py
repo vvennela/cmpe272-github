@@ -2,6 +2,7 @@ import re
 import unittest
 from unittest.mock import patch
 
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from backend.app import create_app
@@ -200,3 +201,30 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         with self.app.app_context():
             self.assertEqual(db.session.query(User).count(), 2)
+
+    def test_admin_dashboard_authorization(self):
+        anonymous = self.client.get("/admin")
+        self.assertEqual(anonymous.status_code, 302)
+        self.assertEqual(anonymous.location, "/login")
+
+        self.signup()
+        employee = self.client.get("/admin")
+        self.assertEqual(employee.status_code, 403)
+        self.assertIn(b"You do not have permission to access that page.", employee.data)
+
+        with self.app.app_context():
+            user = db.session.execute(db.select(User)).scalar_one()
+            user.role = "ADMIN"
+            for statement in (
+                "CREATE TABLE IF NOT EXISTS pickup_locations (id INTEGER)",
+                "CREATE TABLE IF NOT EXISTS shuttle_routes (id INTEGER)",
+                "CREATE TABLE IF NOT EXISTS shuttles (id INTEGER)",
+                "CREATE TABLE IF NOT EXISTS employees (id INTEGER)",
+            ):
+                db.session.execute(text(statement))
+            db.session.commit()
+
+        admin = self.client.get("/admin")
+        self.assertEqual(admin.status_code, 200)
+        self.assertIn(b"Network overview", admin.data)
+        self.assertIn(b"Registered users", admin.data)

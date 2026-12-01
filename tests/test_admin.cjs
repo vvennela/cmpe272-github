@@ -55,3 +55,24 @@ test('admin operations and manual coordinates remain available without a map key
   $('location-lat').dispatchEvent(new w.Event('input'));
   assert.match($('location-picker-coords').textContent,/37.370000/);
 });
+test('admin employee form creates an account and refreshes the roster',async(t)=>{
+  const {w,$,calls}=await setup(t,false);
+  $('employee-create-name').value='Riley Sample';
+  $('employee-create-email').value='riley@example.com';
+  $('employee-create-address').value='42 Example Street';
+  $('employee-create-lat').value='37.33';
+  $('employee-create-lng').value='-121.89';
+  $('employee-create-password').value='A secure example passphrase!';
+  $('employee-create-form').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  await tick();await tick();await tick();
+  const createCall=calls.find(call=>call.url==='/api/admin/employees');
+  assert.ok(createCall);
+  assert.equal(createCall.options.method,'POST');
+  assert.deepEqual(JSON.parse(createCall.options.body),{
+    name:'Riley Sample',email:'riley@example.com',address:'42 Example Street',
+    latitude:'37.33',longitude:'-121.89',password:'A secure example passphrase!'
+  });
+  assert.match($('employee-create-status').textContent,/Employee account created/);
+  assert.equal($('employee-create-password').value,'');
+  assert.ok(calls.some(call=>call.url.startsWith('/api/admin/employees?q=')));
+});
