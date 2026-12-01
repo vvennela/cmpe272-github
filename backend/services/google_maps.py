@@ -50,12 +50,14 @@ def google_post(host, path, body, fields, result_key):
     return items
 
 
+# Format an address string or {lat, lng} dict into a Google Routes waypoint object.
 def waypoint(position):
     if isinstance(position, str):
         return {"address": position}
     return {"location": {"latLng": {"latitude": position["lat"], "longitude": position["lng"]}}}
 
 
+# Call the Google Routes computeRoutes API for walking, cycling, transit, or driving.
 def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimize=False,
                    alternatives=False, steps=False, arrival_time=None, transit_modes=(), departure_time=None,
                    leg_durations=False):
@@ -85,6 +87,7 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
     return google_post("routes.googleapis.com", "/directions/v2:computeRoutes", body, fields, "routes")
 
 
+# Resolve a street address via Google Places Text Search into coordinates and formatted address.
 def geocode_address(address):
     if not isinstance(address, str) or not address.strip():
         raise ValueError("Address must be a non-empty string.")
@@ -112,6 +115,7 @@ def geocode_address(address):
     }
 
 
+# Query Google Places Nearby Search for parking, transit, cafes, or restaurants within 1 km.
 def nearby_places(center, category):
     body = {
         "includedTypes": PLACE_TYPES[category],

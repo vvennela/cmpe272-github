@@ -24,6 +24,7 @@
   const signup = form.dataset.mode === 'signup';
   let busy = false;
 
+  // Display or clear a field-level validation error message.
   function fieldError(name, message) {
     const field = document.getElementById(name);
     const error = document.getElementById(`${name}-error`);

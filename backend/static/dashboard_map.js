@@ -4,6 +4,7 @@
   const ctx = window.ShuttleScopeDashboard;
   const { $, text, color, fixClock, state, mapState, tracking, directions } = ctx;
 
+  // Show the map placeholder and fallback controls when Google Maps fails or is unconfigured.
   function mapFailure(message) {
     $('map-status').textContent = message;
     $('fit-map').disabled = true;
@@ -34,6 +35,7 @@
       const callback = `shuttleScopeMapReady${++mapState.attempt}`;
       const timer = setTimeout(fail, 12000);
 
+      // Clean up the temporary callback script and reject when loading times out or errors.
       function fail() {
         clearTimeout(timer);
         delete window[callback];
@@ -65,6 +67,7 @@
     return mapState.sdkPromise;
   }
 
+  // Fit the map viewport around an array of {lat, lng} points.
   function fitPoints(points) {
     if (!mapState.instance || !points.length) return;
     const bounds = new mapState.maps.LatLngBounds();
@@ -72,10 +75,12 @@
     mapState.instance.fitBounds(bounds, 40);
   }
 
+  // Return true when a shuttle has a visible live or stale GPS position.
   function hasMarker(shuttle) {
     return !tracking.feedFailed && shuttle.position && ['live', 'stale'].includes(shuttle.status);
   }
 
+  // Fit the map viewport to all visible hubs, shuttles, stops, and active paths.
   function fitMap() {
     fitPoints([
       ...state.hubs.map((hub) => hub.position),
@@ -87,6 +92,7 @@
     ]);
   }
 
+  // Create a clickable AdvancedMarkerElement with custom DOM content.
   function addMarker(position, title, content, onClick, zIndex = 30) {
     const marker = new mapState.maps.marker.AdvancedMarkerElement({
       map: mapState.instance,
@@ -106,6 +112,7 @@
     return marker;
   }
 
+  // Detach a marker or polyline overlay and release its event listeners.
   function removeOverlay(overlay) {
     if (typeof overlay.setMap === 'function') overlay.setMap(null);
     else overlay.map = null;
@@ -115,11 +122,13 @@
     mapState.maps.event.clearInstanceListeners(overlay);
   }
 
+  // Remove all temporary map overlays (routes, stops, origin, itineraries).
   function clearOverlays() {
     mapState.overlays.forEach(removeOverlay);
     mapState.overlays = [];
   }
 
+  // Build the DOM icon element used for live shuttle map markers.
   function shuttleIcon() {
     const icon = text('span', '', 'shuttle-marker');
     const image = document.createElement('img');
@@ -129,6 +138,7 @@
     return icon;
   }
 
+  // Sync map shuttle markers with the latest GPS positions without recreating existing markers.
   function updateShuttleMarkers() {
     if (!mapState.instance) return;
     const visible = new Set();
@@ -228,6 +238,7 @@
     }
   }
 
+  // Initialize the shared Google Map instance once and handle SDK/auth fallback.
   async function initMap() {
     if (mapState.instance) return mapState.instance;
     if (mapState.ready) return mapState.ready;
@@ -283,6 +294,7 @@
     return result;
   }
 
+  // Attach Google Places address autocomplete to the dashboard address inputs when available.
   async function initAddressAutocomplete() {
     const key = document.querySelector('.directions-panel').dataset.browserKey;
     if (!key) return;

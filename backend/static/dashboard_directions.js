@@ -4,6 +4,7 @@
   const ctx = window.ShuttleScopeDashboard;
   const { $, text, number, request, mapState, directions } = ctx;
 
+  // Display a directions status or error message in the directions panel.
   function directionsMessage(message, error = false) {
     $('directions-status').textContent = message;
     $('directions-status').classList.toggle('error', error);
@@ -28,6 +29,7 @@
     directionsMessage(message);
   }
 
+  // Sync the directions destination label and state when the selected hub changes.
   function updateDirectionsHub(hub) {
     const signature = hub ? JSON.stringify([hub.id, hub.name, hub.position]) : '';
     directions.hub = hub || null;
@@ -39,6 +41,7 @@
     $('get-directions').disabled = !hub || directions.pending;
   }
 
+  // Decode and draw a route polyline onto the shared dashboard map if still current.
   async function drawDirections(route, version) {
     const encoded = route.polyline?.encodedPolyline;
     if (!encoded) {
@@ -70,12 +73,14 @@
     timeZoneName: 'short',
   });
 
+  // Format a transit stop name with its Pacific time arrival or departure stamp.
   function transitStop(stop, stamp) {
     const at = Date.parse(stamp);
     if (!stop?.name) return '';
     return Number.isFinite(at) ? `${stop.name} at ${stopClock.format(at)}` : stop.name;
   }
 
+  // Render duration, distance, Google Maps link, and step-by-step instructions for a route.
   function renderDirections(route, hub, origin, mode) {
     const results = $('directions-results');
     results.replaceChildren();

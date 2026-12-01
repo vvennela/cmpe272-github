@@ -23,6 +23,7 @@ limiter = Limiter(key_func=get_remote_address, default_limits=[])
 DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(32), method="scrypt")
 
 
+# Return the active session's CSRF token, generating one on first access.
 def csrf_token():
     if not current_app.secret_key:
         return ""
@@ -31,6 +32,7 @@ def csrf_token():
     return session["csrf_token"]
 
 
+# Return True when the caller prefers JSON or targets an /api/ endpoint.
 def wants_json():
     return request.accept_mimetypes.best == "application/json" or request.path.startswith("/api/")
 
@@ -54,6 +56,7 @@ def verify_csrf():
 
 def login_required(view):
     """Require an active authenticated user session."""
+    # Enforce authenticated session presence before invoking the protected view.
     @wraps(view)
     def wrapped(*args, **kwargs):
         if g.user is None:
@@ -69,7 +72,9 @@ def roles_required(*roles):
     """Require an active authenticated user holding one of the allowed roles."""
     allowed = set(roles)
 
+    # Bind the allowed role set around the decorated view function.
     def decorator(view):
+        # Reject unauthenticated or unauthorized callers before running the protected view.
         @wraps(view)
         def wrapped(*args, **kwargs):
             if g.user is None:
@@ -93,6 +98,7 @@ def roles_required(*roles):
     return decorator
 
 
+# Render the login/signup template or return structured field errors for JSON callers.
 def account_page(mode, errors=None, message=None, status=200):
     errors = errors or {}
     if request.method == "POST" and wants_json():
@@ -103,6 +109,7 @@ def account_page(mode, errors=None, message=None, status=200):
                            message=message, values=values), status
 
 
+# Establish a permanent authenticated session after login/signup and redirect to dashboard.
 def signed_in(user):
     session.clear()
     session["user_id"] = user.id
@@ -113,6 +120,7 @@ def signed_in(user):
     return redirect(url_for("dashboard"), code=303)
 
 
+# Populate flask.g.user from the session cookie for pages and identity-aware APIs.
 @auth.before_app_request
 def load_user():
     g.user = None
@@ -134,11 +142,13 @@ def load_user():
             g.account_unavailable = True
 
 
+# Expose current_user and csrf_token helpers to all Jinja templates.
 @auth.app_context_processor
 def account_context():
     return {"current_user": getattr(g, "user", None), "csrf_token": csrf_token}
 
 
+# Reject auth POSTs missing a server secret key or valid CSRF form token.
 @auth.before_request
 def protect_account_requests():
     if not current_app.secret_key:
@@ -152,6 +162,7 @@ def protect_account_requests():
             return account_page(mode, message="Your session expired. Reload this page and try again.", status=403)
 
 
+# Roll back failed DB operations during auth requests and show a safe error page.
 @auth.errorhandler(SQLAlchemyError)
 def account_database_error(error):
     db.session.rollback()
@@ -160,6 +171,7 @@ def account_database_error(error):
     return account_page(mode, message="Accounts are temporarily unavailable. Try again shortly.", status=503)
 
 
+# Handle oversized auth POST payloads (HTTP 413) with a user-friendly message.
 @auth.errorhandler(413)
 def body_too_large(error):
     if wants_json():
@@ -167,6 +179,7 @@ def body_too_large(error):
     return render_template("account.html", mode="login", errors={}, values={}, message="The form is too large. Shorten your entries and try again."), 413
 
 
+# Handle rate-limited login/signup requests (HTTP 429).
 @auth.errorhandler(429)
 def too_many_requests(error):
     mode = "signup" if request.endpoint == "auth.signup" else "login"
@@ -174,6 +187,7 @@ def too_many_requests(error):
     return response
 
 
+# Disable browser/proxy caching and MIME sniffing on auth responses.
 @auth.after_request
 def no_account_cache(response):
     response.headers["Cache-Control"] = "no-store"
@@ -181,6 +195,7 @@ def no_account_cache(response):
     return response
 
 
+# Render the signup page or register a new employee user account.
 @auth.route("/signup", methods=["GET", "POST"])
 @limiter.limit("5 per minute", methods=["POST"])
 def signup():
@@ -220,6 +235,7 @@ def signup():
     return signed_in(user)
 
 
+# Validate and normalize an ASCII email address to lowercase.
 def normalize_email(value):
     if not value or len(value) > 254:
         raise ValueError("Invalid email")
@@ -230,6 +246,7 @@ def normalize_email(value):
         raise ValueError("Invalid email") from error
 
 
+# Render the login form or authenticate an existing active user with constant-time check.
 @auth.route("/login", methods=["GET", "POST"])
 @limiter.limit("5 per minute", methods=["POST"])
 def login():
@@ -257,6 +274,7 @@ def login():
     return signed_in(user)
 
 
+# Clear the user session cookie and return JSON redirect or HTTP redirect to dashboard.
 @auth.post("/logout")
 def logout():
     session.clear()

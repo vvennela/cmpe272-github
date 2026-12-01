@@ -26,6 +26,7 @@ class CommuteLeg:
     warning: Optional[str] = None
     internal_transfers: int = 0
 
+    # Serialize leg mode, geometry, schedule flags, and provider metadata for API responses.
     def to_dict(self):
         return {
             "mode": self.mode,
@@ -51,26 +52,31 @@ class CommuteLeg:
 
 
 class WalkLeg(CommuteLeg):
+    # Construct a pedestrian leg with mode fixed to WALK.
     def __init__(self, **kwargs):
         super().__init__(mode="WALK", **kwargs)
 
 
 class BusLeg(CommuteLeg):
+    # Construct a public bus transit leg with mode fixed to BUS.
     def __init__(self, **kwargs):
         super().__init__(mode="BUS", **kwargs)
 
 
 class BartLeg(CommuteLeg):
+    # Construct a BART rail transit leg with mode fixed to BART.
     def __init__(self, **kwargs):
         super().__init__(mode="BART", **kwargs)
 
 
 class ShuttleLeg(CommuteLeg):
+    # Construct a company shuttle leg with mode fixed to SHUTTLE.
     def __init__(self, **kwargs):
         super().__init__(mode="SHUTTLE", **kwargs)
 
 
 class DriveLeg(CommuteLeg):
+    # Construct a personal driving leg with mode fixed to DRIVE.
     def __init__(self, **kwargs):
         super().__init__(mode="DRIVE", **kwargs)
 
@@ -88,6 +94,7 @@ class Itinerary:
     warnings: list[str] = field(default_factory=list)
     rank: int = 0
 
+    # Derive total duration, walk distance, transfer count, and unique warnings from legs.
     def __post_init__(self):
         # Compute aggregate metrics from constituent legs and wait time.
         in_vehicle_and_walk = sum(leg.duration_minutes for leg in self.legs)
@@ -100,14 +107,17 @@ class Itinerary:
             if leg.warning and leg.warning not in self.warnings:
                 self.warnings.append(leg.warning)
 
+    # Return the formatted local departure clock string of the first leg.
     @property
     def departure_time(self):
         return self.legs[0].departure_time if self.legs else None
 
+    # Return the formatted local arrival clock string of the final leg.
     @property
     def arrival_time(self):
         return self.legs[-1].arrival_time if self.legs else None
 
+    # Serialize the ranked itinerary summary and ordered legs for the commute API.
     def to_dict(self):
         return {
             "rank": self.rank,

@@ -27,10 +27,12 @@ MAX_WALK_LEG_KM = 2.5
 MAX_WORK_LAST_MILE_KM = 2.5
 
 
+# Format a timezone-aware datetime as a Pacific HH:MM clock string.
 def _fmt_time(instant):
     return instant.astimezone(PACIFIC).strftime("%H:%M")
 
 
+# Build Pacific display clocks and ISO timestamps for a leg's start and end instants.
 def _leg_times(departure, arrival):
     return {
         "departure_time": _fmt_time(departure),
@@ -40,12 +42,14 @@ def _leg_times(departure, arrival):
     }
 
 
+# Yield feasible (boarding, shuttle+walk tail legs, office arrival) tuples for route at hub_id.
 def _connections(route, hub_id, ctx, service_date):
     terminal = resolve_alighting_point(route, ctx.work_coords)
     if terminal is None:
         return
     # The service day is the day the shuttle starts its route. Clock times earlier
     # than the route origin belong to the next calendar day on overnight routes.
+    # Resolve a route stop's local clock onto the departure service day or next day.
     def stop_instant(clock):
         day = service_date + timedelta(days=int(clock < route.departure_time))
         return service_instant(day, clock)
@@ -60,6 +64,7 @@ def _connections(route, hub_id, ctx, service_date):
             yield boarding, tail, work_arrival
 
 
+# Route a first-mile access leg and validate transfer slack before the connecting departure.
 def _first_mile(mode, origin, destination, destination_name, next_departure):
     deadline = next_departure - timedelta(minutes=MIN_TRANSFER_BUFFER_MINUTES)
     segment = transit_adapter.route_segment(
@@ -76,6 +81,7 @@ def _first_mile(mode, origin, destination, destination_name, next_departure):
     return _leg_from_segment(segment, departure, arrival), wait, departure
 
 
+# Convert a parsed BART departure or arrival event into a UTC service instant.
 def _bart_instant(trip, event):
     day = trip[event + "Date"]
     if isinstance(day, str):
@@ -147,6 +153,7 @@ def _build_shuttle_and_last_mile(route, boarding, alighting, ctx):
     return [shuttle_leg, last_leg], work_arr
 
 
+# Convert a normalized external or fallback routing segment into a typed CommuteLeg.
 def _leg_from_segment(seg, dep_t, arr_t):
     cls = {"WALK": WalkLeg, "BUS": BusLeg, "DRIVE": DriveLeg}.get(seg.mode, BusLeg)
     return cls(
@@ -172,6 +179,7 @@ def generate_itineraries(ctx, *, target_time, time_mode, allowed_modes, service_
     itineraries = []
     seen_signatures = set()
 
+    # Keep candidate itineraries that meet the time filter and have not been generated yet.
     def add_if_valid(scenario, legs, wait_min, dep_t, arr_t):
         if not matches_time_constraint(dep_t, arr_t, target_time=target_time, time_mode=time_mode):
             return

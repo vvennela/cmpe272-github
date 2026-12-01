@@ -45,6 +45,7 @@ def get_employee_by_user_id(user_id):
     return db.session.execute(stmt).unique().scalar_one_or_none()
 
 
+# Fetch an employee profile for user_id, creating one if missing.
 def get_or_create_employee(user_id):
     employee = get_employee_by_user_id(user_id)
     if employee is None:
@@ -54,6 +55,7 @@ def get_or_create_employee(user_id):
     return employee
 
 
+# Assign an employee to a pickup location and shuttle route after verifying seat capacity.
 def assign_employee(user_id, *, pickup_location_id=None, shuttle_route_id=None):
     lock_fleet_writes()
     employee = get_or_create_employee(user_id)

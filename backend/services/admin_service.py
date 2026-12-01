@@ -57,6 +57,7 @@ def _resolve_coords(address, lat_raw, lng_raw, *, required=True):
     return None, None
 
 
+# Serialize company profile fields and coordinates for API responses.
 def serialize_company(company):
     if company is None:
         return None
@@ -69,6 +70,7 @@ def serialize_company(company):
     }
 
 
+# Serialize a pickup hub or company office location with operator parking notes.
 def serialize_location(location):
     return {
         "id": location.id,
@@ -83,6 +85,7 @@ def serialize_location(location):
     }
 
 
+# Serialize shuttle vehicle state, last fix timestamp, and assigned route IDs.
 def serialize_shuttle(shuttle):
     return {
         "id": shuttle.id,
@@ -96,6 +99,7 @@ def serialize_shuttle(shuttle):
     }
 
 
+# Serialize a shuttle route with occupancy metrics, driver details, and ordered stops.
 def serialize_route(route):
     assigned_riders = len(route.employees)
     capacity = route.effective_capacity
@@ -134,6 +138,7 @@ def serialize_route(route):
     }
 
 
+# Serialize an employee user account with home address and shuttle assignment.
 def serialize_employee_user(user):
     emp = user.employee
     return {
@@ -157,10 +162,12 @@ def serialize_employee_user(user):
     }
 
 
+# Return the configured company profile or None if not yet created.
 def get_company():
     return serialize_company(company_repository.get_company())
 
 
+# Validate and save the company work destination name, address, and coordinates.
 def update_company(data):
     lock_fleet_writes()
     name = (data.get("name") or "").strip()
@@ -175,15 +182,18 @@ def update_company(data):
     return serialize_company(company)
 
 
+# Return active driver accounts for admin route assignment dropdowns.
 def list_drivers():
     drivers = user_repository.list_drivers(active_only=True)
     return [{"id": d.id, "name": d.name, "email": d.email} for d in drivers]
 
 
+# Return all employee accounts optionally filtered by a search string.
 def list_employees(search=None):
     return [serialize_employee_user(u) for u in employee_repository.list_employees(search=search, include_inactive=True)]
 
 
+# Validate inputs and create a new employee user account and empty rider record.
 def create_employee(data):
     name = data.get("name")
     address = data.get("address")
@@ -234,6 +244,7 @@ def create_employee(data):
     return serialize_employee_user(user_repository.get_user_with_employee(user.id))
 
 
+# Fetch a single employee account by user ID or raise 404.
 def get_employee(user_id):
     user = user_repository.get_user_with_employee(user_id)
     if user is None or user.role != "EMPLOYEE":
@@ -241,6 +252,7 @@ def get_employee(user_id):
     return serialize_employee_user(user)
 
 
+# Update employee profile fields, activation status, role, or shuttle/hub assignment.
 def update_employee(user_id, data):
     lock_fleet_writes()
     user = user_repository.get_user_with_employee(user_id)
@@ -298,6 +310,7 @@ def update_employee(user_id, data):
     return serialize_employee_user(user_repository.get_user_with_employee(user.id))
 
 
+# Permanently delete an employee user account by ID.
 def delete_employee(user_id):
     lock_fleet_writes()
     user = user_repository.get_user_with_employee(user_id)
@@ -308,10 +321,12 @@ def delete_employee(user_id):
     db.session.commit()
 
 
+# Return all shuttle vehicles formatted for admin views.
 def list_shuttles():
     return [serialize_shuttle(s) for s in shuttle_repository.list_shuttles(active_only=False)]
 
 
+# Validate inputs and create a new shuttle vehicle record.
 def create_shuttle(data):
     lock_fleet_writes()
     capacity = data.get("capacity")
@@ -327,6 +342,7 @@ def create_shuttle(data):
     return serialize_shuttle(shuttle_repository.get_shuttle(shuttle.id))
 
 
+# Update shuttle metadata, active status, capacity, or manual coordinates.
 def update_shuttle(shuttle_id, data):
     lock_fleet_writes()
     shuttle = shuttle_repository.get_shuttle(shuttle_id)
@@ -363,12 +379,14 @@ def update_shuttle(shuttle_id, data):
     return serialize_shuttle(shuttle_repository.get_shuttle(shuttle.id))
 
 
+# Commit a driver GPS fix or manual admin position update and return the shuttle payload.
 def update_shuttle_position(shuttle_id, data, actor):
     shuttle = gps_tracking.update_position(shuttle_id, data, actor)
     db.session.commit()
     return serialize_shuttle(shuttle)
 
 
+# Delete a shuttle vehicle when it is not referenced by any routes.
 def delete_shuttle(shuttle_id):
     lock_fleet_writes()
     shuttle = shuttle_repository.get_shuttle(shuttle_id)
@@ -380,10 +398,12 @@ def delete_shuttle(shuttle_id):
     db.session.commit()
 
 
+# Return all pickup hubs and office locations formatted for admin views.
 def list_locations():
     return [serialize_location(loc) for loc in location_repository.list_locations(active_only=False)]
 
 
+# Validate inputs, resolve coordinates if needed, and create a new pickup location.
 def create_location(data):
     lock_fleet_writes()
     loc_type = data.get("type", "BUS_STOP")
@@ -407,6 +427,7 @@ def create_location(data):
     return serialize_location(loc)
 
 
+# Update pickup location fields, coordinates, parking notes, or active status.
 def update_location(location_id, data):
     lock_fleet_writes()
     loc = location_repository.get_location(location_id)
@@ -442,6 +463,7 @@ def update_location(location_id, data):
     return serialize_location(loc)
 
 
+# Delete a pickup location when no routes or employees depend on it.
 def delete_location(location_id):
     lock_fleet_writes()
     loc = location_repository.get_location(location_id)
@@ -453,6 +475,7 @@ def delete_location(location_id):
     db.session.commit()
 
 
+# Validate and normalize route foreign keys, schedule times, and ordered stop definitions.
 def _validate_route_fields(data, *, existing=None):
     shuttle_id = data.get("shuttleId", existing.shuttle_id if existing else None)
     shuttle = shuttle_repository.get_shuttle(shuttle_id) if shuttle_id is not None else None
@@ -523,10 +546,12 @@ def _validate_route_fields(data, *, existing=None):
     }
 
 
+# Return all shuttle routes formatted for the admin portal.
 def list_routes():
     return [serialize_route(r) for r in route_repository.list_routes(active_only=False)]
 
 
+# Validate schedule overlaps, create a new shuttle route with stops, and persist it.
 def create_route(data):
     lock_fleet_writes()
     if "departureTime" not in data or "arrivalTime" not in data:
@@ -539,6 +564,7 @@ def create_route(data):
     return serialize_route(route_repository.get_route(route.id))
 
 
+# Update route schedule, stops, shuttle, or driver and reset active tracking if altered.
 def update_route(route_id, data):
     lock_fleet_writes()
     route = route_repository.get_route(route_id)
@@ -564,6 +590,7 @@ def update_route(route_id, data):
     return serialize_route(route_repository.get_route(route.id))
 
 
+# Delete an unassigned shuttle route by ID.
 def delete_route(route_id):
     lock_fleet_writes()
     route = route_repository.get_route(route_id)

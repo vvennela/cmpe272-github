@@ -13,6 +13,7 @@
     $('commute-guest-note').hidden = true;
     $('commute-authenticated').hidden = false;
 
+    // Populate the signed-in employee's home coordinates, assignment summary, and nearby hubs.
     function renderEmployeeState(profile) {
       $('home-address-input').value = profile.home?.address || '';
       $('home-lat-input').value = profile.home?.latitude ?? '';
@@ -60,6 +61,7 @@
       }
     }
 
+    // Render ranked multimodal commute itinerary cards with leg breakdowns and map highlight controls.
     function renderItineraries(result) {
       const container = $('commute-results');
       container.replaceChildren();

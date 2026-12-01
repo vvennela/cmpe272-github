@@ -14,6 +14,7 @@ from backend.services.integrations import transit_adapter
 VALID_MODES = {"WALK", "BUS", "BART", "SHUTTLE", "DRIVE"}
 
 
+# Parse optional HH:MM or HH:MM:SS target departure/arrival time input.
 def _parse_clock_time(value):
     if value in (None, ""):
         return None

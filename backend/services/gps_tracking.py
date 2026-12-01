@@ -11,6 +11,7 @@ from backend.services.geo import distance_km, parse_lat_lng
 from backend.services.shuttle_tracking import STALE_AFTER, STOP_RADIUS_KM, utc
 
 
+# Return active shuttle routes the actor is allowed to stream GPS positions for.
 def available_routes(actor):
     query = db.select(ShuttleRoute).join(Shuttle, Shuttle.id == ShuttleRoute.shuttle_id).where(
         Shuttle.is_active.is_(True), ShuttleRoute.is_active.is_(True),
@@ -20,6 +21,7 @@ def available_routes(actor):
     return db.session.scalars(query.order_by(ShuttleRoute.departure_time, ShuttleRoute.id)).all()
 
 
+# Parse an ISO-8601 timezone-aware timestamp and reject readings ahead of server time.
 def _timestamp(data, key, now):
     try:
         value = datetime.fromisoformat(data[key])
@@ -33,6 +35,7 @@ def _timestamp(data, key, now):
     return value
 
 
+# Validate and extract required (latitude, longitude) coordinates from a GPS payload.
 def _coords(data):
     try:
         return parse_lat_lng(data.get("latitude"), data.get("longitude"), required=True)
@@ -40,6 +43,7 @@ def _coords(data):
         raise BadRequest(str(exc)) from exc
 
 
+# Clear live trip-tracking progress columns from a shuttle without removing coordinates.
 def end_tracking(shuttle):
     shuttle.tracking_route_id = None
     shuttle.last_stop_order = None
@@ -47,6 +51,7 @@ def end_tracking(shuttle):
     shuttle.last_updated_at = None
 
 
+# Verify that starting a trip at started does not collide with an active or newer trip.
 def _check_new_trip(shuttle, started, now):
     previous = shuttle.tracking_started_at
     if previous and started <= utc(previous):
@@ -59,6 +64,7 @@ def _check_new_trip(shuttle, started, now):
             raise Conflict("This shuttle is already sharing a trip. Stop that trip before starting another.")
 
 
+# Begin or idempotently confirm an active GPS trip for shuttle on route.
 def _start(shuttle, route, started, now):
     if utc(shuttle.tracking_started_at) == started and shuttle.tracking_route_id == route.id:
         return
@@ -68,6 +74,7 @@ def _start(shuttle, route, started, now):
     shuttle.tracking_route_id = route.id
 
 
+# End an active GPS trip idempotently, allowing late stop calls after page unload.
 def _stop(shuttle, route, started, now):
     if utc(shuttle.tracking_started_at) != started:
         # A driver can leave the page before its start request reaches the server.
@@ -80,11 +87,13 @@ def _stop(shuttle, route, started, now):
     end_tracking(shuttle)
 
 
+# Return True when position lies within STOP_RADIUS_KM of stop.
 def _at_stop(position, stop):
     target = {"lat": float(stop.latitude), "lng": float(stop.longitude)}
     return distance_km(position, target) <= STOP_RADIUS_KM
 
 
+# Infer the initial stop order when a trip has not yet recorded any stop visit.
 def _first_observed_stop(shuttle, stops, position):
     if _at_stop(position, stops[0][1]):
         return 0
@@ -102,6 +111,7 @@ def _first_observed_stop(shuttle, stops, position):
     return None if _at_stop(previous, stop) else order
 
 
+# Determine which forward route stop (if any) was newly reached by position.
 def _reached_stop(shuttle, route, position):
     order = shuttle.last_stop_order
     stops = [(0, route.pickup_location)]
@@ -122,6 +132,7 @@ def _reached_stop(shuttle, route, position):
     return None
 
 
+# Record a monotonic GPS reading for an active trip and advance stop progress when reached.
 def _record_fix(shuttle, route, started, data, now):
     observed = _timestamp(data, "observedAt", now)
     lat, lng = _coords(data)
@@ -137,6 +148,7 @@ def _record_fix(shuttle, route, started, data, now):
     shuttle_repository.update_shuttle_position(shuttle, latitude=lat, longitude=lng, updated_at=observed)
 
 
+# Load and authorize the active shuttle route referenced by a GPS trip event.
 def _route(shuttle, route_id, actor):
     if type(route_id) is not int or not 0 < route_id < 2**63:
         raise BadRequest("Select a route for this trip.")
@@ -150,6 +162,7 @@ def _route(shuttle, route_id, actor):
     return route
 
 
+# Apply a manual coordinate update when no live tracked trip is running.
 def _legacy_position(shuttle, data, actor):
     if actor.role == "DRIVER" and not any(r.driver_user_id == actor.id and r.is_active for r in shuttle.routes):
         raise Forbidden("Drivers can only update positions for shuttles on their assigned routes.")
@@ -159,6 +172,7 @@ def _legacy_position(shuttle, data, actor):
     shuttle_repository.update_shuttle_position(shuttle, latitude=lat, longitude=lng)
 
 
+# Authorize and dispatch a start, fix, stop, or legacy manual shuttle position update.
 def update_position(shuttle_id, data, actor):
     lock_fleet_writes(shared=True)
     db.session.refresh(actor, ["role", "is_active"])

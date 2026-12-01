@@ -38,12 +38,14 @@
     return `${hour % 12 || 12}:${minutes} ${hour >= 12 ? 'PM' : 'AM'}`;
   };
 
+  // Build a <time> element formatted with the given Intl formatter.
   function timestamp(value, formatter) {
     const element = text('time', formatter.format(new Date(value)));
     element.dateTime = value;
     return element;
   }
 
+  // Compute great-circle Haversine distance in kilometers between two {lat, lng} points.
   function distanceKm(a, b) {
     if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(a.lng) || !Number.isFinite(b.lat) || !Number.isFinite(b.lng)) {
       return null;
@@ -56,6 +58,7 @@
     return 12742 * Math.asin(Math.sqrt(Math.min(1, h)));
   }
 
+  // Update the top-level network status banner text and error styling.
   function setStatus(message, error = false) {
     const banner = $('network-status');
     if (!banner) return;
@@ -63,6 +66,7 @@
     banner.classList.toggle('error', error);
   }
 
+  // Issue a JSON HTTP request with an abort timeout and normalized error handling.
   async function request(path, options = {}, timeoutMs = 12000) {
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(), timeoutMs);

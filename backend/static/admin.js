@@ -14,6 +14,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     return node;
   };
 
+  // Issue a same-origin JSON API request with CSRF protection and normalized error handling.
   async function api(url, options = {}) {
     const headers = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf(), ...(options.headers || {}) };
     const response = await fetch(url, { ...options, headers, credentials: 'same-origin', cache: 'no-store' });
@@ -22,6 +23,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     return data;
   }
 
+  // Rebuild a <select> menu's options from item records while preserving the selected value.
   function populateSelect(select, items, labelFn, emptyLabel) {
     const previous = select.value;
     select.replaceChildren();
@@ -39,6 +41,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
   }
 
   // --- Operations monitoring & CRUD list renderers ---
+  // Render live route monitoring cards showing shuttle position, driver, and seat occupancy.
   function renderMonitoring() {
     const container = $('monitoring-grid');
     container.replaceChildren();
@@ -61,6 +64,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     });
   }
 
+  // Render shuttle fleet cards with manual GPS update and delete controls.
   function renderShuttles() {
     const list = $('shuttle-list');
     list.replaceChildren();
@@ -104,6 +108,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     });
   }
 
+  // Render pickup/destination location cards with active toggle and delete controls.
   function renderLocations() {
     const list = $('location-list');
     list.replaceChildren();
@@ -140,6 +145,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     });
   }
 
+  // Render shuttle route cards with stop chains, driver assignment, active toggle, and delete controls.
   function renderRoutes() {
     const list = $('route-list');
     list.replaceChildren();
@@ -178,6 +184,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     });
   }
 
+  // Render employee cards with hub/route assignment dropdowns, activation toggle, and delete controls.
   function renderEmployees() {
     const list = $('employee-list');
     list.replaceChildren();
@@ -247,6 +254,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     });
   }
 
+  // Fetch monitoring data, locations, drivers, and employees, then refresh all admin lists and selects.
   async function loadAll() {
     $('admin-status').textContent = 'Refreshing operations…';
     fleetPlanner.refreshInputs();
@@ -309,6 +317,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     return { empty: false, valid: true, value: num, message: '' };
   }
 
+  // Update pickup location coordinate inputs and reposition the draggable map picker marker.
   function setPickerCoords(lat, lng, { pan = true, syncInputs = true } = {}) {
     const latText = Number(lat).toFixed(6);
     const lngText = Number(lng).toFixed(6);
@@ -336,6 +345,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     }
   }
 
+  // Remove the temporary pickup picker marker and clear the selected coordinates readout.
   function clearPickerSelection() {
     if (picker.marker) {
       picker.maps.event.clearInstanceListeners(picker.marker);
@@ -345,6 +355,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     $('location-picker-coords').textContent = 'No coordinates selected yet.';
   }
 
+  // Draw existing active pickup hubs on the admin picker map and center on the company office.
   function renderPickerExistingLocations(company) {
     picker.company = company;
     if (!picker.map) return;
@@ -363,6 +374,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     }
   }
 
+  // Initialize the clickable Google Map used to place new pickup hub coordinates.
   async function initPickerMap() {
     if (picker.initialized) return;
     picker.initialized = true;
@@ -374,6 +386,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
       if (!window.google?.maps?.marker) await new Promise((resolve, reject) => {
         const script = document.createElement('script');
         const timer = setTimeout(fail, 12000);
+        // Clean up the temporary SDK script loader and reject on load error or timeout.
         function fail() {
           clearTimeout(timer);
           delete window.shuttleScopeAdminMapReady;
@@ -408,6 +421,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     }
   }
 
+  // Validate typed latitude/longitude inputs and keep the map marker synchronized.
   function syncManualCoords() {
     const latCheck = validateCoordValue($('location-lat').value, 90, 'Latitude');
     const lngCheck = validateCoordValue($('location-lng').value, 180, 'Longitude');
@@ -432,6 +446,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     }
   }
 
+  // Query Nominatim OpenStreetMap search to pan and prefill a pickup hub address.
   async function searchAddressOnMap() {
     const query = $('location-search-query').value.trim();
     if (!query) {

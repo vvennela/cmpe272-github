@@ -8,6 +8,7 @@ from backend.services.commute_planner import plan_commute
 commute_bp = Blueprint("commute", __name__, url_prefix="/api/commute")
 
 
+# Serialize Flask HTTPException responses as JSON for the commute API.
 @commute_bp.errorhandler(HTTPException)
 def commute_api_error(error):
     return {"error": error.description}, error.code

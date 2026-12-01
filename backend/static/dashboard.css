@@ -499,6 +499,7 @@ footer span span { padding: 0 8px; }
   .account-name { max-width: 120px; }
 }
 
+/* Responsive mobile and narrow-screen account adjustments */
 @media (max-width: 760px) {
   .topbar { height: auto; min-height: 72px; flex-wrap: wrap; gap: 10px 20px; padding-top: 14px; padding-bottom: 14px; }
   .topbar .nav-current { height: auto; border-bottom: 0; display: none; }

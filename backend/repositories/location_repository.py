@@ -17,6 +17,7 @@ def list_locations(*, active_only=True, location_type=None):
     return db.session.execute(stmt.order_by(PickupLocation.name, PickupLocation.id)).scalars().all()
 
 
+# Fetch a single pickup location with its linked routes, employees, and route stops preloaded.
 def get_location(location_id):
     stmt = (
         db.select(PickupLocation)
@@ -31,6 +32,7 @@ def get_location(location_id):
     return db.session.execute(stmt).scalar_one_or_none()
 
 
+# Create and flush a new pickup or destination location record.
 def create_location(*, type, name, address, latitude, longitude, parking_notes=None, bike_parking_notes=None, is_active=True):
     location = PickupLocation(
         type=type,

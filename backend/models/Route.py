@@ -44,6 +44,7 @@ class ShuttleRoute(db.Model):
     )
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 
+    # Return the route's active capacity, capped by seat_limit when configured.
     @property
     def effective_capacity(self):
         physical = self.shuttle.capacity if self.shuttle else 0

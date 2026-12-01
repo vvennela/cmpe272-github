@@ -12,6 +12,7 @@ from backend.services import google_maps
 from backend.services.geo import distance_km, parse_lat_lng
 
 
+# Serialize the company destination details exposed on employee dashboards.
 def _company_payload(company):
     if company is None:
         return None

@@ -13,6 +13,7 @@ def list_routes(*, active_only=False, include_employees=False):
     return db.session.execute(stmt.order_by(ShuttleRoute.departure_time, ShuttleRoute.id)).unique().scalars().all()
 
 
+# Fetch a single shuttle route with its hubs, shuttle, driver, stops, and optional riders.
 def get_route(route_id, *, include_employees=False):
     stmt = (
         db.select(ShuttleRoute)
@@ -22,6 +23,7 @@ def get_route(route_id, *, include_employees=False):
     return db.session.execute(stmt).unique().scalar_one_or_none()
 
 
+# Create and flush a shuttle route and any ordered intermediate stops.
 def create_route(*, name=None, shuttle_id, driver_user_id=None, pickup_location_id,
                  destination_location_id=None, departure_time, arrival_time,
                  route_type="SHUTTLE", is_active=True, stops=()):
@@ -65,6 +67,7 @@ def replace_stops(route, stops):
     return route
 
 
+# Execute a route SQL query with mapped_stops CTE so hub-linked stops reflect live hub coordinates.
 def route_rows(sql, **params):
     # Linked stops follow edits to their pickup hub. Older, unlinked stops
     # carry their own name and coordinates.
@@ -78,6 +81,7 @@ def route_rows(sql, **params):
     """ + sql), params).mappings()
 
 
+# Load the active route, shuttle GPS state, and ordered stop coordinates needed for ETA lookup.
 def tracking_snapshot(route_id):
     return route_rows("""
         SELECT r.id AS route_id, r.departure_time, r.pickup_location_id,

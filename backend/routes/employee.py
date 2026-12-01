@@ -15,6 +15,7 @@ from backend.services.integrations.transit_adapter import estimate_segment
 employee_bp = Blueprint("employee", __name__, url_prefix="/api/employee")
 
 
+# Serialize Flask HTTPException responses as JSON for the employee API.
 @employee_bp.errorhandler(HTTPException)
 def employee_api_error(error):
     return {"error": error.description}, error.code

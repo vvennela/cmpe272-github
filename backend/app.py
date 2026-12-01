@@ -46,20 +46,24 @@ def create_app(config=None):
     app.register_blueprint(employee_bp)
     app.register_blueprint(commute_bp)
 
+    # Render the main ShuttleScope dashboard view.
     @app.get("/")
     def dashboard():
         return render_template("dashboard.html")
 
+    # Prevent intermediaries and browsers from caching personalized HTML responses.
     @app.after_request
     def private_html(response):
         if response.mimetype == "text/html":
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    # Lightweight liveness probe confirming the Flask process is responsive.
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}
 
+    # Readiness probe verifying database connectivity and returning the running revision.
     @app.get("/readyz")
     def readiness():
         try:

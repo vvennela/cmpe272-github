@@ -12,12 +12,14 @@
     return state.routes.filter((route) => route.hubId === hubId || route.stops.some((stop) => stop.hubId === hubId));
   }
 
+  // Return the scheduled departure time (or stop time) for a route at a given hub.
   function routePickupTime(route, hubId) {
     if (route.hubId === hubId) return route.departure;
     const stop = route.stops.find((item) => item.hubId === hubId);
     return stop?.departure || stop?.arrival || '';
   }
 
+  // Render clickable pickup hub selector cards in the sidebar.
   function renderHubs() {
     $('hub-count').textContent = state.hubs.length;
     const list = $('hub-list');
@@ -52,6 +54,7 @@
     }
   }
 
+  // Render shuttle route schedule cards, seat counts, stop order, and hub parking notes.
   function renderSchedule() {
     const panel = $('schedule');
     panel.replaceChildren();
@@ -117,6 +120,7 @@
     }
   }
 
+  // Display the live, stale, or restricted status label and last update timestamp for a shuttle.
   function showPosition(element, shuttle, route) {
     if ($('commute-panel')?.dataset.authenticated !== 'true') {
       element.textContent = 'Log in to view live shuttle position.';
@@ -130,6 +134,7 @@
     return status;
   }
 
+  // Request and display the ETA for a route arriving at the selected hub.
   async function showArrival(element, route, hubId, signal) {
     try {
       const eta = await request(`/api/map/routes/${route.id}/eta?hubId=${encodeURIComponent(hubId)}`, { signal });
@@ -149,6 +154,7 @@
     }
   }
 
+  // Refresh live position labels and queue ETA requests whenever shuttle GPS fixes advance.
   function updateTrackingRows() {
     for (const row of tracking.rows) {
       const shuttle = state.shuttles.find((item) => item.id === row.route.shuttleId);
@@ -175,6 +181,7 @@
     }
   }
 
+  // Build tracking rows for every route serving the currently selected pickup hub.
   function renderTracking() {
     for (const row of tracking.rows) row.pending?.abort();
     tracking.rows = [];
@@ -195,6 +202,7 @@
     updateTrackingRows();
   }
 
+  // Fetch latest shuttle GPS positions when signed in, guarding against out-of-order responses.
   async function readPositions() {
     const requestId = ++tracking.positionRequest;
     // Fleet positions are restricted to signed-in company users.
@@ -214,6 +222,7 @@
   }
 
   let alertRequest = 0;
+  // Poll the signed-in employee's arrival alert banner for imminent shuttle pickups.
   async function refreshArrivalAlert() {
     if ($('commute-panel')?.dataset.authenticated !== 'true') return;
     const id = ++alertRequest;
@@ -234,6 +243,7 @@
     element.hidden = !message;
   }
 
+  // Periodically refresh shuttle positions, arrival alerts, markers, and ETA rows when visible.
   async function pollTracking() {
     if (document.hidden || !state.loaded || state.loading || tracking.pollPending) return;
     tracking.pollPending = true;
@@ -246,6 +256,7 @@
     }
   }
 
+  // Select a pickup hub by ID, sync the URL query param, and re-render dependent panels.
   function selectHub(id, announce = true) {
     if (state.selected !== id && mapState.itineraryPath) {
       mapState.itineraryPath = null;
@@ -275,6 +286,7 @@
     }
   }
 
+  // Load hubs, routes, live shuttle positions, and arrival alerts for the dashboard.
   async function loadNetwork() {
     if (state.loading) return;
     state.loading = true;
@@ -315,6 +327,7 @@
     }
   }
 
+  // Toggle disabled and aria-busy attributes across all nearest-hub lookup controls.
   function nearestBusy(busy) {
     state.nearestBusy = busy;
     $('locate').disabled = busy;
@@ -324,6 +337,7 @@
     $('coordinates').setAttribute('aria-busy', String(busy));
   }
 
+  // Post a user location or address to find and select the closest active pickup hub.
   async function findNearest(position, version) {
     state.nearestController?.abort();
     state.nearestController = new AbortController();

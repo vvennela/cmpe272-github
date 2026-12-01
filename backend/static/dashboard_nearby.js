@@ -12,6 +12,7 @@
     restaurant: 'restaurants',
   };
 
+  // Format the straight-line distance from a pickup hub to a nearby place.
   function formatPlaceDistance(hubPos, location) {
     if (!location) return null;
     const lat = typeof location.latitude === 'number' ? location.latitude : location.lat;
@@ -21,6 +22,7 @@
     return km < 1 ? `${Math.round(km * 1000)} m from hub` : `${number.format(km)} km from hub`;
   }
 
+  // Classify Google Places parkingOptions flags into free, paid, mixed, or unknown.
   function classifyParking(options) {
     if (!options || typeof options !== 'object') {
       return { status: 'unknown', label: 'Fee unknown', details: [] };
@@ -51,6 +53,7 @@
     return { status: 'unknown', label: 'Fee unknown', details: [] };
   }
 
+  // Return a concise human-readable transit mode badge from Google Places types.
   function transitBadgeLabel(types) {
     if (!Array.isArray(types)) return 'Transit stop';
     if (types.includes('subway_station')) return 'Subway / BART';
@@ -60,6 +63,7 @@
     return 'Transit station';
   }
 
+  // Update the nearby panel status message and Retry button visibility.
   function setNearbyStatus(message, error = false, showRetry = false) {
     const status = $('nearby-status');
     const retry = $('nearby-retry');
@@ -70,6 +74,7 @@
     if (retry) retry.hidden = !showRetry;
   }
 
+  // Render operator-supplied parking and bike-storage notes for the selected hub.
   function renderNearbyHubNotes(hub) {
     const notes = $('nearby-hub-notes');
     if (!notes) return;
@@ -87,6 +92,7 @@
     });
   }
 
+  // Render nearby place cards with badges, addresses, Google Maps links, and attributions.
   function renderNearbyResults(places, hub, category) {
     const grid = $('nearby-results');
     if (!grid) return;
@@ -148,6 +154,7 @@
     setNearbyStatus(`Showing ${places.length} nearby ${NEARBY_LABELS[category] || 'places'} within 1 km of ${hub.name}.`);
   }
 
+  // Fetch nearby places for the active hub/category using a per-session cache and abort handling.
   async function loadNearby(hub, category, { force = false } = {}) {
     if (!$('nearby-panel')) return;
     nearby.version += 1;
@@ -195,6 +202,7 @@
     }
   }
 
+  // Refresh operator notes and nearby places when the selected pickup hub changes.
   function updateNearbyHub(hub) {
     nearby.hub = hub || null;
     renderNearbyHubNotes(nearby.hub);
