@@ -78,7 +78,7 @@
       L.marker(latLng(hub.position), { icon, title: `Select ${hub.name}`, alt: hub.name, keyboard: true }).bindTooltip(text('span', hub.name)).on('click', () => selectHub(hub.id)).addTo(layers);
     });
     state.shuttles.forEach((shuttle) => {
-      const icon = L.divIcon({ className: '', html: '<span class="shuttle-marker">↗</span>', iconSize: [30, 30], iconAnchor: [15, 15] });
+      const icon = L.divIcon({ className: '', html: '<span class="shuttle-marker"><img src="/static/assets/logo.svg" width="10" alt=""></span>', iconSize: [30, 30], iconAnchor: [15, 15] });
       L.marker(latLng(shuttle.position), { icon, title: `Shuttle ${shuttle.id} · Last reported position`, keyboard: true }).bindPopup(text('span', `Shuttle ${shuttle.id} · Last reported position. Position time unavailable.`)).addTo(layers);
     });
     if (fit) fitMap();
