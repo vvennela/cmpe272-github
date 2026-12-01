@@ -103,7 +103,7 @@ def nearby_places(center, category):
             "center": {"latitude": center["lat"], "longitude": center["lng"]}, "radius": 1000,
         }},
     }
-    fields = "places.id,places.displayName,places.location,places.formattedAddress,places.googleMapsUri,places.attributions"
+    fields = "places.id,places.displayName,places.location,places.formattedAddress,places.googleMapsUri,places.attributions,places.types"
     if category == "parking":
         fields += ",places.parkingOptions"
     return google_post("places.googleapis.com", "/v1/places:searchNearby", body, fields, "places")

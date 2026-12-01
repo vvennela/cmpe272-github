@@ -63,3 +63,31 @@ body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--font-b
 @media(max-width:760px){.picker-map{height:220px}}
 
 .shuttle-marker img{width:18px;height:18px;display:block;object-fit:contain}
+
+/* Nearby hub parking, transit, and establishment discovery panel */
+.nearby-panel{margin-top:20px;padding:24px 25px}
+.nearby-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.nearby-header h2{font-size:21px}
+.nearby-header .muted{margin-top:6px;font-size:13px}
+.nearby-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.nearby-tab[aria-pressed=true]{background:var(--brand);color:var(--surface);border-color:var(--brand)}
+.nearby-notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:16px}
+.nearby-notes:empty{display:none}
+.nearby-note-card{background:var(--canvas);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.55}
+.nearby-note-card strong{display:block;font-size:12px;color:var(--brand);text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px}
+.nearby-note-card p{margin:0;color:var(--ink)}
+.nearby-status-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0 12px}
+.nearby-status-row .directions-help{margin:0}
+.nearby-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+.nearby-card{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
+.nearby-card h3{font-size:15px;line-height:1.35;margin:0;overflow-wrap:anywhere}
+.nearby-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.parking-badge{font-size:11px;font-weight:650;padding:3px 8px;border-radius:5px;white-space:nowrap}
+.parking-badge.free{background:var(--tint);color:var(--brand)}
+.parking-badge.paid{background:#fef3d6;color:#7a5200}
+.parking-badge.mixed{background:var(--tint);color:var(--ink);border:1px solid var(--line)}
+.parking-badge.unknown{background:var(--canvas);color:var(--muted)}
+.nearby-meta{font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere}
+.nearby-actions{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:4px}
+.nearby-actions .google-attribution{margin:0;font-size:11px}
+@media(max-width:760px){.nearby-panel{padding:20px 18px}}
