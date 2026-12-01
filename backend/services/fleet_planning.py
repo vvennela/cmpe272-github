@@ -1,4 +1,4 @@
-"""Load a planning snapshot, preview alternatives, and publish a reviewed plan atomically."""
+"""Preview and publish fleet plans."""
 import hashlib
 import json
 import re
@@ -117,8 +117,7 @@ def _vehicle_bookings(shuttle_ids):
     return bookings
 
 
-def _snapshot(cfg):
-    office_id = cfg["destinationId"]
+def _office(office_id):
     if office_id is None:
         office = db.session.get(Company, 1)
         if office is None or _position(office) is None:
@@ -127,18 +126,21 @@ def _snapshot(cfg):
         office = db.session.get(PickupLocation, office_id)
         if office is None or office.type != "COMPANY" or not office.is_active:
             raise BadRequest("Select an active company destination.")
-    destination = {**_location(office), "id": office_id}
+    return {**_location(office), "id": office_id}
+
+
+def _selected_riders(cfg):
     roster = db.session.execute(
         _roster().add_columns(Employee.pickup_location_id, Employee.shuttle_route_id)
         .outerjoin(Employee, Employee.user_id == User.id).where(User.id.in_(cfg["employeeIds"]))
     )
-    riders = [{"id": p.id, "name": p.name, "position": _position(p),
+    return [{"id": p.id, "name": p.name, "position": _position(p),
                "assignment": [hub_id, route_id],
                "deadline": cfg["deadlines"].get(str(p.id), cfg["endMinute"])}
               for p, hub_id, route_id in roster]
-    hubs = db.session.scalars(db.select(PickupLocation).where(
-        PickupLocation.is_active.is_(True), PickupLocation.type != "COMPANY"
-    ).order_by(PickupLocation.id))
+
+
+def _selected_vehicles(cfg):
     busy = _vehicle_bookings(cfg["shuttleIds"])
     vehicles = []
     for s in db.session.scalars(_fleet().where(Shuttle.id.in_(cfg["shuttleIds"]))):
@@ -147,6 +149,16 @@ def _snapshot(cfg):
             raise BadRequest("Available seats cannot exceed the shuttle's physical capacity.")
         vehicles.append({"id": s.id, "name": s.name or f"Shuttle {s.id}", "limit": limit,
                          "capacity": s.capacity, "busy": busy[s.id]})
+    return vehicles
+
+
+def _snapshot(cfg):
+    destination = _office(cfg["destinationId"])
+    riders = _selected_riders(cfg)
+    vehicles = _selected_vehicles(cfg)
+    hubs = db.session.scalars(db.select(PickupLocation).where(
+        PickupLocation.is_active.is_(True), PickupLocation.type != "COMPANY"
+    ).order_by(PickupLocation.id))
     if len(riders) != len(cfg["employeeIds"]) or len(vehicles) != len(cfg["shuttleIds"]):
         raise BadRequest("The roster and fleet must contain active employees and vehicles.")
     return {"destination": destination, "hubs": [_location(h) for h in hubs],
@@ -189,18 +201,7 @@ def _persist_route(trip, hubs, office):
     )
 
 
-def publish(body):
-    cfg = settings(body)
-    plan_id = body.get("planId")
-    if not isinstance(plan_id, str) or not re.fullmatch("[0-9a-f]{64}", plan_id):
-        raise BadRequest("Choose a generated plan to publish.")
-    lock_fleet_writes()
-    receipt = db.session.get(FleetPublication, plan_id)
-    settings_hash = _digest(cfg)
-    if receipt is not None:
-        if receipt.settings_hash != settings_hash:
-            raise Conflict("The selected plan does not match the planning inputs.")
-        return receipt.result
+def _selected_plan(cfg, plan_id):
     try:
         snapshot = _snapshot(cfg)
     except BadRequest as error:
@@ -210,9 +211,24 @@ def publish(body):
         raise Conflict("The network or roster changed. Generate fresh plans.")
     if not plan["routes"]:
         raise Conflict("No feasible trips to publish.")
+    return plan, snapshot
+
+
+def _assign_riders(route_id, stops, employees):
+    for stop in stops:
+        for uid in stop["riderIds"]:
+            employee = employees.get(uid)
+            if employee is None:
+                employee = Employee(user_id=uid)
+                db.session.add(employee)
+            employee.pickup_location_id = stop["hubId"]
+            employee.shuttle_route_id = route_id
+
+
+def _publish_routes(plan, snapshot, employee_ids):
     hubs = {h["id"]: h for h in snapshot["hubs"]}
     employees = {e.user_id: e for e in db.session.scalars(
-        db.select(Employee).where(Employee.user_id.in_(cfg["employeeIds"]))
+        db.select(Employee).where(Employee.user_id.in_(employee_ids))
     )}
     for unserved in plan["unassigned"]:
         employee = employees.get(unserved["id"])
@@ -226,14 +242,24 @@ def publish(body):
         if trip["capacity"] < capacities[route.shuttle_id]:
             route.seat_limit = trip["capacity"]
         route_ids.append(route.id)
-        for stop in trip["stops"]:
-            for uid in stop["riderIds"]:
-                employee = employees.get(uid)
-                if employee is None:
-                    employee = Employee(user_id=uid)
-                    db.session.add(employee)
-                employee.pickup_location_id = stop["hubId"]
-                employee.shuttle_route_id = route.id
+        _assign_riders(route.id, trip["stops"], employees)
+    return route_ids
+
+
+def publish(body):
+    cfg = settings(body)
+    plan_id = body.get("planId")
+    if not isinstance(plan_id, str) or not re.fullmatch("[0-9a-f]{64}", plan_id):
+        raise BadRequest("Choose a generated plan to publish.")
+    lock_fleet_writes()
+    receipt = db.session.get(FleetPublication, plan_id)
+    settings_hash = _digest(cfg)
+    if receipt is not None:
+        if receipt.settings_hash != settings_hash:
+            raise Conflict("The selected plan does not match the planning inputs.")
+        return receipt.result
+    plan, snapshot = _selected_plan(cfg, plan_id)
+    route_ids = _publish_routes(plan, snapshot, cfg["employeeIds"])
     result = {"routeIds": route_ids, "served": plan["metrics"]["served"]}
     db.session.add(FleetPublication(plan_id=plan_id, settings_hash=settings_hash, result=result))
     db.session.commit()

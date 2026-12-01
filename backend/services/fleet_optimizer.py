@@ -1,4 +1,4 @@
-"""Deterministic morning fleet plans using the commute planner's distance-based estimates."""
+"""Plan morning shuttle routes from employee homes to the office."""
 from functools import cache
 from itertools import pairwise
 
@@ -17,6 +17,38 @@ def latest_slot(duration, deadline, earliest, busy):
         if start < finish and finish - duration < end:
             finish = start
     return finish if finish - duration >= earliest else None
+
+
+def pickup_orders(order, hub):
+    if hub in order:
+        yield order
+        return
+    for index in range(len(order) + 1):
+        yield order[:index] + [hub] + order[index:]
+
+
+def trip_score(strategy, trip, current, walk):
+    driving = trip["driveMinutes"] - current.get("driveMinutes", 0)
+    commute = trip["rideMinutes"] - current.get("rideMinutes", 0) + walk
+    if strategy == "compact":
+        return (not current, driving, commute, -trip["capacity"])
+    if strategy == "direct":
+        return (commute, driving, not current)
+    if strategy == "parallel":
+        return (bool(current), commute, driving)
+    return (walk, commute, driving)
+
+
+def plan_metrics(trips, served, unassigned):
+    walking = sum(trip["walkMinutes"] for trip in trips)
+    riding = sum(trip["rideMinutes"] for trip in trips)
+    return {
+        "served": served, "unassigned": unassigned, "vehicles": len(trips),
+        "avgWalkMinutes": round(walking / served, 1) if served else 0,
+        "avgRideMinutes": round(riding / served, 1) if served else 0,
+        "avgCommuteMinutes": round((walking + riding) / served, 1) if served else 0,
+        "driveMinutes": sum(trip["driveMinutes"] for trip in trips),
+    }
 
 
 class FleetOptimizer:
@@ -112,67 +144,60 @@ class FleetOptimizer:
                 "departure": stops[0]["departure"], "stops": stops, "driveMinutes": drive,
                 "rideMinutes": total_ride, "walkMinutes": total_walk}
 
+    def _pickup_options(self, rider_id, vehicle, current, blocked_hub):
+        stops = {stop["hubId"]: stop["riderIds"] for stop in current.get("stops", [])}
+        passengers = [uid for group in stops.values() for uid in group]
+        if len(passengers) >= vehicle["limit"]:
+            return
+
+        deadline = min(self.riders[uid]["deadline"] for uid in [*passengers, rider_id])
+        order = list(stops)
+        for hub, walk in self.walks[rider_id].items():
+            if hub == blocked_hub:
+                continue
+            boarding = {**stops, hub: [*stops.get(hub, []), rider_id]}
+            for path in pickup_orders(order, hub):
+                trip = self._schedule(vehicle, path, boarding, deadline)
+                if trip is not None:
+                    yield trip, walk
+
+    def _best_trip(self, rider_id, routes, strategy, blocked_hub):
+        best = None
+        best_score = None
+        for vehicle in self.vehicles:
+            current = routes.get(vehicle["id"], {})
+            for trip, walk in self._pickup_options(rider_id, vehicle, current, blocked_hub):
+                score = trip_score(strategy, trip, current, walk)
+                if best_score is None or score < best_score:
+                    best, best_score = trip, score
+        return best
+
+    def _unassigned_reason(self, rider_id, blocked_hub):
+        if self.riders[rider_id]["position"] is None:
+            return "Missing home coordinates."
+        hubs = self.walks[rider_id]
+        if not hubs:
+            return "No pickup hub within the walking limit."
+        if len(hubs) == 1 and blocked_hub in hubs:
+            return "This option omits the rider's only walkable hub."
+        return "No available seat or route within the selected time window."
+
     def _build(self, strategy, blocked_hub=None):
         routes = {}
         unassigned = []
-        # Allocate riders with the fewest feasible hubs and earliest deadlines first.
-        roster = sorted(self.riders, key=lambda u: (len(self.walks[u]), self.riders[u]["deadline"], u))
+        # Give riders with fewer pickup options first choice, then use arrival deadlines.
+        roster = sorted(self.riders, key=lambda uid: (len(self.walks[uid]), self.riders[uid]["deadline"], uid))
         for uid in roster:
-            best = None
-            best_score = None
-            for vehicle in self.vehicles:
-                old = routes.get(vehicle["id"], {})
-                stops = old.get("stops", [])
-                assigned = {s["hubId"]: s["riderIds"] for s in stops}
-                aboard = [u for ids in assigned.values() for u in ids]
-                if len(aboard) >= vehicle["limit"]:
-                    continue
-                deadline = min(self.riders[u]["deadline"] for u in [*aboard, uid])
-                order = list(assigned)
-                for h in self.walks[uid]:
-                    if h == blocked_hub:
-                        continue
-                    boarding = {**assigned, h: [*assigned.get(h, []), uid]}
-                    orders = [order] if h in assigned else (
-                        order[:i] + [h] + order[i:] for i in range(len(order) + 1)
-                    )
-                    for path in orders:
-                        candidate = self._schedule(vehicle, path, boarding, deadline)
-                        if candidate is None:
-                            continue
-                        driving = candidate["driveMinutes"] - old.get("driveMinutes", 0)
-                        passenger = (candidate["rideMinutes"] - old.get("rideMinutes", 0)
-                                     + self.walks[uid][h])
-                        if strategy == "compact":
-                            score = (not old, driving, passenger, -vehicle["limit"])
-                        elif strategy == "direct":
-                            score = (passenger, driving, not old)
-                        elif strategy == "parallel":
-                            score = (bool(old), passenger, driving)
-                        else:
-                            score = (self.walks[uid][h], passenger, driving)
-                        if best_score is None or score < best_score:
-                            best, best_score = candidate, score
-            if best is not None:
-                routes[best["shuttleId"]] = best
-                continue
-            reason = "No available seat or route within the selected time window."
-            if self.riders[uid]["position"] is None:
-                reason = "Missing home coordinates."
-            elif not self.walks[uid]:
-                reason = "No pickup hub within the walking limit."
-            elif blocked_hub in self.walks[uid] and len(self.walks[uid]) == 1:
-                reason = "This option omits the rider's only walkable hub."
-            unassigned.append({"id": uid, "name": self.riders[uid]["name"], "reason": reason})
+            trip = self._best_trip(uid, routes, strategy, blocked_hub)
+            if trip is None:
+                unassigned.append({"id": uid, "name": self.riders[uid]["name"],
+                                   "reason": self._unassigned_reason(uid, blocked_hub)})
+            else:
+                routes[trip["shuttleId"]] = trip
+
         trips = list(routes.values())
-        served = len(roster) - len(unassigned)
-        return {"routes": trips, "unassigned": unassigned, "metrics": {
-            "served": served, "unassigned": len(unassigned), "vehicles": len(trips),
-            "avgWalkMinutes": round(sum(t["walkMinutes"] for t in trips) / served, 1) if served else 0,
-            "avgRideMinutes": round(sum(t["rideMinutes"] for t in trips) / served, 1) if served else 0,
-            "avgCommuteMinutes": round(sum(t["walkMinutes"] + t["rideMinutes"] for t in trips) / served, 1) if served else 0,
-            "driveMinutes": sum(t["driveMinutes"] for t in trips),
-        }}
+        return {"routes": trips, "unassigned": unassigned,
+                "metrics": plan_metrics(trips, len(roster) - len(unassigned), len(unassigned))}
 
     def alternatives(self):
         plans = []

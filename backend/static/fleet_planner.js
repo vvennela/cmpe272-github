@@ -75,7 +75,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
       if ([...dest.options].some(option => option.value === previous)) dest.value = previous;
       const ready = data.employees.length && data.shuttles.length && dest.options.length;
       $('fleet-preview').disabled = !ready;
-      status.textContent = ready ? '' : 'Add active employees, a shuttle, and a geocoded office destination to begin.';
+      status.textContent = ready ? '' : 'Select an office with coordinates and add at least one employee and shuttle.';
     } catch (err) {
       if (number !== refreshNumber) return;
       clearPreview();
@@ -114,8 +114,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     $('fleet-demand').append(el('h4', heading), list);
   }
 
-  function renderOption(plan, request, destination) {
-    const card = el('article', null, 'fleet-option');
+  function planSelector(plan, request) {
     const label = el('label');
     const radio = document.createElement('input');
     radio.type = 'radio';
@@ -127,20 +126,26 @@ export function initFleetPlanner({ api, el, onPublished }) {
       $('fleet-publish').disabled = false;
     });
     label.append(radio, ' ' + plan.label);
-    card.append(label);
+    return label;
+  }
+
+  function renderMetrics(values) {
     const metrics = el('dl', null, 'fleet-metrics');
     for (const [name, value] of [
-      ['Employees served', plan.metrics.served], ['Unassigned', plan.metrics.unassigned],
-      ['Shuttles', plan.metrics.vehicles], ['Average walk to hub', plan.metrics.avgWalkMinutes + ' min'],
-      ['Average shuttle ride', plan.metrics.avgRideMinutes + ' min'],
-      ['Average home-to-office time', plan.metrics.avgCommuteMinutes + ' min'],
-      ['Total shuttle driving', plan.metrics.driveMinutes + ' min'],
+      ['Employees served', values.served], ['Unassigned', values.unassigned],
+      ['Shuttles', values.vehicles], ['Average walk to hub', values.avgWalkMinutes + ' min'],
+      ['Average shuttle ride', values.avgRideMinutes + ' min'],
+      ['Average home-to-office time', values.avgCommuteMinutes + ' min'],
+      ['Total shuttle driving', values.driveMinutes + ' min'],
     ]) {
       const pair = el('div');
       pair.append(el('dt', name), el('dd', value));
       metrics.append(pair);
     }
-    card.append(metrics);
+    return metrics;
+  }
+
+  function renderRouteDetails(plan, destination) {
     const detail = el('details');
     detail.append(el('summary', 'Routes, pickup times and assignments'));
     for (const route of plan.routes) {
@@ -157,8 +162,30 @@ export function initFleetPlanner({ api, el, onPublished }) {
       plan.unassigned.forEach(rider => unassigned.append(el('li', rider.name + ' — ' + rider.reason)));
       detail.append(el('strong', 'Unassigned employees'), unassigned);
     }
-    card.append(detail);
+    return detail;
+  }
+
+  function renderOption(plan, request, destination) {
+    const card = el('article', null, 'fleet-option');
+    card.append(planSelector(plan, request), renderMetrics(plan.metrics), renderRouteDetails(plan, destination));
     return card;
+  }
+
+  function renderPreview(data, request) {
+    demandList('Employees by nearest pickup hub', data.demand.hubs.map(hub =>
+      hub.name + ' · ' + hub.count + ' employees' + (hub.underserved ? ' · ' + hub.underserved + ' beyond walking limit' : '')
+    ));
+    demandList('Underserved home areas', data.demand.underserved.map(rider =>
+      [rider.name, rider.area, rider.nearestHub && 'Nearest hub: ' + rider.nearestHub, rider.reason].filter(Boolean).join(' · ')
+    ));
+    demandList('Missing home coordinates', data.demand.missingCoordinates.map(rider => rider.name));
+    $('fleet-estimates').textContent = 'Estimated travel times to ' + data.destination.name +
+      '. We use 1.25 × straight-line distance, 4.5 km/h for walking and 38 km/h for driving. ' +
+      'Travel times exclude live traffic.';
+    for (const plan of data.plans) $('fleet-options').append(renderOption(plan, request, data.destination.name));
+    results.hidden = false;
+    status.textContent = data.plans.some(plan => plan.metrics.served)
+      ? 'Select a plan to publish.' : 'No riders can be served. See the reason next to each employee.';
   }
 
   function setBusy(value) {
@@ -195,20 +222,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     try {
       const data = await api('/api/admin/fleet-plans/preview', { method: 'POST', body: JSON.stringify(request) });
       if (token !== generation) return;
-      demandList('Employees by nearest pickup hub', data.demand.hubs.map(hub =>
-        hub.name + ' · ' + hub.count + ' employees' + (hub.underserved ? ' · ' + hub.underserved + ' beyond walking limit' : '')
-      ));
-      demandList('Underserved home areas', data.demand.underserved.map(rider =>
-        [rider.name, rider.area, rider.nearestHub && 'Nearest hub: ' + rider.nearestHub, rider.reason].filter(Boolean).join(' · ')
-      ));
-      demandList('Missing home coordinates', data.demand.missingCoordinates.map(rider => rider.name));
-      $('fleet-estimates').textContent = 'Estimated travel times to ' + data.destination.name +
-        '. Distances use 1.25 × straight-line distance, with walking at 4.5 km/h and driving at 38 km/h. ' +
-        'Estimates exclude live traffic. Active shuttle schedules are respected.';
-      for (const plan of data.plans) $('fleet-options').append(renderOption(plan, request, data.destination.name));
-      results.hidden = false;
-      status.textContent = data.plans.some(plan => plan.metrics.served)
-        ? 'Comparison ready.' : 'No riders can be served with these inputs. Review the coverage and unassigned riders.';
+      renderPreview(data, request);
     } catch (err) {
       status.textContent = err.message;
     } finally {
