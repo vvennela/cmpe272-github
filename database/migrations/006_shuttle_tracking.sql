@@ -1,0 +1,5 @@
+ALTER TABLE shuttles
+    ADD COLUMN IF NOT EXISTS tracking_route_id BIGINT REFERENCES shuttle_routes(id) ON DELETE SET NULL,
+    ADD COLUMN IF NOT EXISTS tracking_started_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS last_stop_order INTEGER,
+    ADD COLUMN IF NOT EXISTS last_stop_at TIMESTAMPTZ;

@@ -12,6 +12,14 @@ Existing databases need `database/migrations/004_fleet_publications.sql` and `da
 
 To run the fleet acceptance suite, install `backend/requirements.txt` and Python Playwright, install Chromium with `python -m playwright install chromium`, and set `FLEET_TEST_DATABASE_URL` to a PostgreSQL test database where the test user can create schemas. Run `python -m unittest discover -s tests -p 'test_fleet*.py' -v`. Each test creates and removes its own schema. An existing Chromium executable can be selected with `FLEET_CHROMIUM_EXECUTABLE`.
 
+## Shuttle tracking
+
+- An assigned driver opens **Share shuttle GPS**, selects a route and starts sharing from a device on the shuttle. Keep the page open and allow location access. Use HTTPS or localhost. Start at the first pickup and stop sharing at the end of the trip.
+- Riders select a pickup hub to see its shuttle arrivals. The map checks positions every 10 seconds. A fix is stale after two minutes. A stale or unavailable fix has no arrival estimate.
+- Arrival estimates include the remaining scheduled stops, boarding time and scheduled departure holds. If Google Routes is unavailable, the dashboard labels the distance estimate.
+- Existing databases need `database/migrations/006_shuttle_tracking.sql`. Fresh databases use `database/schema.sql`.
+- Run `python tests/test_shuttle_tracking_browser.py` with the PostgreSQL and Chromium setup below. Set `TRACKING_DEPLOY_BASE_URL` to also check a running deployment with an active route.
+
 ## Rider directions checks
 
 Install the backend requirements and Python Playwright, then run `python -m playwright install chromium`. Set `FLEET_TEST_DATABASE_URL` to a PostgreSQL database where the test user can create schemas.
@@ -44,7 +52,6 @@ Install the backend requirements and Python Playwright, then run `python -m play
 
 ## Implemented backend features still needing dashboard controls
 
-- [ ] Connect shuttle ETA endpoint to the dashboard. ETA currently uses a stored position.
 - [ ] Add nearby parking, transit, cafe and restaurant results.
 - [ ] Add scheduled versus optimized route comparison.
 
@@ -57,7 +64,7 @@ Install the backend requirements and Python Playwright, then run `python -m play
 - [x] Separate browser-restricted Maps JavaScript key configured on Pradeep’s Mac.
 - [x] Real address lookup, directions, times, instructions and Google map rendering verified with Google enabled.
 - [ ] Each teammate: configure local Google keys (or project-approved development keys) and appropriate IP/referrer restrictions.
-- [ ] Update Jenkins to run application tests; its current job checks the README and archives source.
+- [x] Jenkins test job and separate Chromium/PostgreSQL worker configured; skips and test failures block the deployment step.
 - [ ] Provide public deployment, provider-required terms/privacy pages, and production configuration if deploying publicly.
 
 ## Features not implemented
@@ -66,7 +73,19 @@ Install the backend requirements and Python Playwright, then run `python -m play
 - [ ] Admin UI/endpoint to promote or provision admin accounts (initial admin still provisioned in DB).
 - [x] BART trip planner times and train transfers checked against BART’s current GTFS feed through the signed-in rider flow. VTA bus-to-shuttle timing checked using the agency’s published schedule.
 - [ ] Run the live Google Places, four-mode Routes, Maps JavaScript and Google-to-VTA timetable tests with deployment credentials. Set `RIDER_DEPLOY_BASE_URL` and `RIDER_LIVE_GOOGLE=1` in the rider test environment.
-- [x] Mocked UI regression tests for the Google admin location picker and employee commute map preview; broader portal workflows still need browser verification.
+- [x] Mocked UI regression tests for the Google admin location picker and employee commute map preview; real Chromium tests also cover managing employees and vehicles, fleet publishing, commute planning and driver updates.
 - [ ] Migrate the teammate’s optional legacy address autocomplete to Places Autocomplete (New) before enabling it for new Google projects. Typed addresses and server-side lookup work now.
 
 Available seats currently means shuttle capacity minus assigned employees. It is not a reservation guarantee. Schedule times do not yet define operating dates or a service calendar.
+
+
+## Pradeep — testing and release
+
+- [x] Nearest-hub address payload regression covered.
+- [x] Browser workflows for admin vehicle creation, employee assignment, and employee commute planning.
+- [x] Admin publishes a fleet plan and the assigned rider sees the pickup and office schedule.
+- [x] Driver position update through distance-based ETA to a near-pickup alert in the signed-in rider dashboard.
+- [x] Backend, UI, database and browser suites required by Jenkins.
+- [x] Optional deploy step selects the tested commit and waits for its database-backed readiness response.
+- [ ] Provision the public app and database, configure the deploy hook, and record the verified URL and commit.
+- [ ] Verify signup/login, employee, driver, admin, Google mapping and rider alerts on the hosted service.

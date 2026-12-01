@@ -7,16 +7,14 @@ from backend.database import db
 from backend.models import Employee, ShuttleRoute
 
 
-def lock_fleet_writes():
-    """Serialize dispatch edits and publication for the single-company fleet.
-
-    Acquire before reading any inputs to a mutation. PostgreSQL releases this
-    transaction lock automatically on commit/rollback. Ordinary readers and
-    position telemetry do not acquire it.
-    """
+def lock_fleet_writes(*, shared=False):
+    """Dispatch edits hold the exclusive lock; GPS updates share it and lock their shuttle row."""
     dialect = db.session.get_bind().dialect.name
     if dialect == "postgresql":
-        db.session.execute(text("SELECT pg_advisory_xact_lock(272, 1)"))
+        if shared:
+            db.session.execute(text("SELECT pg_advisory_xact_lock_shared(272, 1)"))
+        else:
+            db.session.execute(text("SELECT pg_advisory_xact_lock(272, 1)"))
     elif dialect == "sqlite":
         # Reserve the database writer before checking capacity. No rows change.
         db.session.execute(text("UPDATE shuttles SET capacity = capacity WHERE 0"))

@@ -55,7 +55,7 @@ async function setup(t, nearbyHandler) {
       return { ok: true, json: async () => ({ hubs: [hub1, hub2], routes: [networkRoute] }) };
     }
     if (url.endsWith('/shuttles')) {
-      return { ok: true, json: async () => ({ shuttles: [{ id: '5', position: { lat: 37.36, lng: -122.02 } }] }) };
+      return { ok: true, json: async () => ({ shuttles: [{ id: '5', status: 'live', updatedAt: '2026-11-30T16:00:00Z', routeId: null, position: { lat: 37.36, lng: -122.02 } }] }) };
     }
     if (url.includes('/nearby')) {
       return nearbyHandler

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import json
 import unittest
 from unittest.mock import Mock, patch
@@ -20,13 +21,13 @@ class MapEndpointsTest(unittest.TestCase):
             self.addCleanup(db.engine.dispose)
             for statement in (
                 "CREATE TABLE pickup_locations (id INTEGER, name TEXT, address TEXT, latitude REAL, longitude REAL, type TEXT DEFAULT 'BUS_STOP', is_active BOOLEAN DEFAULT TRUE)",
-                "CREATE TABLE shuttles (id INTEGER, latitude REAL, longitude REAL, is_active BOOLEAN DEFAULT TRUE)",
-                "CREATE TABLE shuttle_routes (id INTEGER, shuttle_id INTEGER, pickup_location_id INTEGER, is_active BOOLEAN DEFAULT TRUE)",
-                "CREATE TABLE route_stops (id INTEGER, shuttle_route_id INTEGER, name TEXT, latitude REAL, longitude REAL, stop_order INTEGER)",
+                "CREATE TABLE shuttles (id INTEGER, latitude REAL, longitude REAL, is_active BOOLEAN DEFAULT TRUE, tracking_route_id INTEGER, tracking_started_at TEXT, last_stop_order INTEGER, last_stop_at TEXT, last_updated_at TEXT)",
+                "CREATE TABLE shuttle_routes (id INTEGER, shuttle_id INTEGER, pickup_location_id INTEGER, is_active BOOLEAN DEFAULT TRUE, departure_time TEXT DEFAULT '07:30:00')",
+                "CREATE TABLE route_stops (id INTEGER, shuttle_route_id INTEGER, name TEXT, latitude REAL, longitude REAL, stop_order INTEGER, pickup_location_id INTEGER, arrival_time TEXT, departure_time TEXT)",
                 "INSERT INTO pickup_locations (id,name,address,latitude,longitude) VALUES (1,'Hub','Hub Rd',37,-122),(2,'Other','Main St',38,-120)",
                 "INSERT INTO shuttles (id,latitude,longitude) VALUES (3,36,-121)",
                 "INSERT INTO shuttle_routes (id,shuttle_id,pickup_location_id) VALUES (4,3,1),(5,3,2)",
-                "INSERT INTO route_stops VALUES (11,4,'B',37.2,-122,2),(10,4,'A',37.1,-122,1),(12,4,'Office',37.3,-122,3),(13,5,'Office',37.3,-122,1)",
+                "INSERT INTO route_stops (id,shuttle_route_id,name,latitude,longitude,stop_order) VALUES (11,4,'B',37.2,-122,2),(10,4,'A',37.1,-122,1),(12,4,'Office',37.3,-122,3),(13,5,'Office',37.3,-122,1)",
             ):
                 connection.execute(text(statement))
         patcher = patch("backend.services.google_maps.HTTPSConnection")
@@ -119,13 +120,84 @@ class MapEndpointsTest(unittest.TestCase):
         for address in (None, "", "x" * 501):
             self.assertEqual(self.client.post("/api/map/hubs/nearest", json={"address": address}).status_code, 400)
 
-    def test_eta_from_stored_position(self):
-        self.connection.getresponse.return_value = self.response({"routes": [{"duration": "900s"}]})
-        response = self.client.get("/api/map/routes/4/eta")
-        self.assertEqual(response.json["routes"][0]["duration"], "900s")
+    def update_tracking(self, *queries):
+        with self.app.app_context(), db.engine.begin() as connection:
+            for query in queries:
+                connection.execute(text(query))
+
+    def pickup_eta(self, now, path="/api/map/routes/4/eta?hubId=2"):
+        with patch("backend.routes.maps.datetime", wraps=datetime) as clock:
+            clock.now.return_value = now
+            return self.client.get(path)
+
+    def test_pickup_eta_visits_remaining_stops_and_holds_early_departures(self):
+        now = datetime(2026, 12, 1, 15, 20, tzinfo=timezone.utc)
+        self.update_tracking(
+            "UPDATE shuttles SET tracking_route_id=4, tracking_started_at='2026-12-01T15:00:00Z', last_updated_at='2026-12-01T15:20:00Z'",
+            "UPDATE route_stops SET arrival_time='07:37', departure_time='07:40' WHERE id=10",
+            "UPDATE route_stops SET pickup_location_id=2 WHERE id=11",
+        )
+        self.connection.getresponse.return_value = self.response({"routes": [{"legs": [
+            {"duration": "300s"}, {"duration": "300s"}, {"duration": "420s"},
+        ]}]})
+        reply = self.pickup_eta(now)
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.headers["Cache-Control"], "no-store")
+        eta = reply.json
+        self.assertEqual(eta["arrivalAt"], "2026-12-01T15:47:00+00:00")
+        self.assertEqual((eta["status"], eta["source"]), ("live", "google_routes"))
+        self.assertEqual([s["name"] for s in eta["remainingStops"]], ["Hub", "A", "Other"])
         body = json.loads(self.connection.request.call_args.kwargs["body"])
-        self.assertEqual(body["routingPreference"], "TRAFFIC_AWARE")
-        self.assertEqual(body["origin"]["location"]["latLng"], {"latitude": 36, "longitude": -121})
+        middle = [s["location"]["latLng"]["latitude"] for s in body["intermediates"]]
+        self.assertEqual(middle, [37, 37.1])
+        self.assertEqual(body["destination"]["location"]["latLng"], {"latitude": 38, "longitude": -120})
+        self.assertNotIn("optimizeWaypointOrder", body)
+        self.assertIn("routes.legs.duration", self.connection.request.call_args.kwargs["headers"]["X-Goog-FieldMask"])
+        self.pickup_eta(now + timedelta(seconds=10))
+        self.connection.request.assert_called_once()
+
+    def test_tracking_status_and_stop_progress(self):
+        now = datetime(2026, 12, 1, 15, 45, tzinfo=timezone.utc)
+        self.update_tracking(
+            "UPDATE route_stops SET pickup_location_id=2 WHERE id=11",
+            "UPDATE route_stops SET arrival_time='07:37', departure_time='07:40' WHERE id=10",
+        )
+        for path in ("/api/map/routes/4/eta?hubId=2", "/api/map/shuttles"):
+            reply = self.pickup_eta(now, path).json
+            self.assertEqual((reply.get("shuttles") or [reply])[0]["status"], "unavailable")
+        self.assertEqual(self.pickup_eta(now, "/api/map/routes/4/eta?hubId=999").status_code, 404)
+        self.assertEqual(self.pickup_eta(now, "/api/map/routes/4/eta?hubId=bad").status_code, 400)
+        self.update_tracking(
+            "UPDATE shuttles SET tracking_route_id=4,tracking_started_at='2026-12-01T15:00:00Z',"
+            "last_stop_order=1,last_stop_at='2026-12-01T15:44:00Z',last_updated_at='2026-12-01T15:45:00Z',latitude=37.1,longitude=-122"
+        )
+        self.assertEqual(self.pickup_eta(now, "/api/map/routes/4/eta").json["status"], "passed")
+        self.assertEqual(self.pickup_eta(now, "/api/map/routes/5/eta").json["status"], "unavailable")
+        self.connection.getresponse.return_value = self.response({"routes": [{"legs": [{"duration": "360s"}]}]})
+        eta = self.pickup_eta(now).json
+        self.assertEqual(eta["arrivalAt"], "2026-12-01T15:53:00+00:00")  # Arrived 07:44, boards for 3 minutes.
+        self.assertEqual([s["name"] for s in eta["remainingStops"]], ["Other"])
+        self.update_tracking("UPDATE shuttles SET last_updated_at='2026-12-01T15:50:00Z'")
+        late = self.pickup_eta(now + timedelta(minutes=5)).json
+        self.assertEqual(late["arrivalAt"], "2026-12-01T15:56:00+00:00")  # Boarding dwell already elapsed.
+        stale = self.pickup_eta(now + timedelta(minutes=7)).json
+        self.assertEqual((stale["status"], stale["arrivalAt"]), ("stale", None))
+        self.update_tracking("UPDATE shuttles SET latitude=38,longitude=-120,last_stop_order=2,last_stop_at='2026-12-01T15:50:00Z'")
+        at_hub = self.pickup_eta(now + timedelta(minutes=5)).json
+        self.assertEqual((at_hub["status"], at_hub["arrivalAt"]), ("arrived", "2026-12-01T15:50:00+00:00"))
+        self.update_tracking("UPDATE shuttles SET latitude=37.25")
+        self.assertEqual(self.pickup_eta(now + timedelta(minutes=5)).json["status"], "passed")
+
+    def test_pickup_eta_uses_distance_estimate_when_google_denies_access(self):
+        self.update_tracking(
+            "UPDATE shuttles SET tracking_route_id=4,tracking_started_at='2026-12-01T15:00:00Z',last_updated_at='2026-12-01T15:30:00Z'",
+        )
+        self.connection.getresponse.return_value = self.response({}, status=403)
+        now = datetime(2026, 12, 1, 15, 30, tzinfo=timezone.utc)
+        eta = self.pickup_eta(now, "/api/map/routes/4/eta").json
+        self.assertEqual((eta["status"], eta["source"]), ("live", "distance_estimate"))
+        self.assertGreater(datetime.fromisoformat(eta["arrivalAt"]), now)
+        self.assertEqual(eta["routes"], [])
 
     def test_route_comparison(self):
         self.connection.getresponse.side_effect = [
@@ -156,7 +228,7 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertIn("optimized", response.json["errors"])
 
     def test_missing_key_and_upstream_errors(self):
-        path = "/api/map/routes/4/eta"
+        path = "/api/map/hubs/1/nearby"
         self.connection.getresponse.return_value = self.response({"error": "test-only"}, status=403)
         response = self.client.get(path)
         self.assertEqual(response.status_code, 503)
@@ -188,7 +260,6 @@ class MapEndpointsTest(unittest.TestCase):
                 "ALTER TABLE pickup_locations ADD COLUMN parking_notes TEXT",
                 "ALTER TABLE pickup_locations ADD COLUMN bike_parking_notes TEXT",
                 "ALTER TABLE shuttle_routes ADD COLUMN seat_limit INTEGER",
-                "ALTER TABLE shuttle_routes ADD COLUMN departure_time TEXT DEFAULT '07:30:00'",
                 "ALTER TABLE shuttle_routes ADD COLUMN arrival_time TEXT DEFAULT '08:25:00'",
                 "ALTER TABLE shuttles ADD COLUMN capacity INTEGER DEFAULT 24",
                 "UPDATE shuttle_routes SET is_active = FALSE WHERE id = 5",

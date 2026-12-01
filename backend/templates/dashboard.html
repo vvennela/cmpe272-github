@@ -40,13 +40,15 @@
     </aside>
     <section class="map-panel panel" aria-labelledby="map-heading">
       <div class="map-heading"><div><p class="eyebrow">THE BIG PICTURE</p><h2 id="map-heading" tabindex="-1">Your shuttle network</h2></div><div class="map-actions"><button type="button" id="retry-map" class="button secondary compact" hidden disabled>Retry map</button><button type="button" id="fit-map" disabled class="button secondary compact">View all</button></div></div>
-      <div id="map" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="Interactive Google map of pickup hubs, shuttle stops, stored shuttle positions and directions" role="region"><p class="map-placeholder">Loading map…</p></div>
+      <div id="map" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="Interactive Google map of pickup hubs, shuttle stops, reported shuttle positions and directions" role="region"><p class="map-placeholder">Loading map…</p></div>
       <p id="map-status" class="map-status" role="status"></p>
       <div class="map-legend"><span><i class="legend-dot hub-dot"></i>Pickup hub</span><span><i class="legend-dot stop-dot"></i>Route stop</span><span><i class="legend-dot shuttle-dot"></i>Shuttle</span><span><i class="legend-route"></i>Directions</span></div>
-      <p class="map-disclaimer">Dashed lines connect scheduled stops. Solid lines show your requested directions. Shuttle positions are last reported.</p>
+      <p class="map-disclaimer">Dashed lines connect scheduled stops. Solid lines show your requested directions. Shuttle positions refresh every 10 seconds.</p>
     </section>
     <section class="schedule-panel panel" aria-labelledby="schedule-heading">
       <div class="schedule-header"><div><p class="eyebrow">YOUR CONNECTION</p><h2 id="schedule-heading">Shuttle schedule</h2></div><span class="tag">Pacific time</span></div>
+      <h3 id="tracking-heading" hidden>Shuttle arrivals</h3>
+      <div id="shuttle-tracking"></div>
       <div id="schedule"><p class="empty">Choose a pickup hub to see its schedule.</p></div>
     </section>
   </section>
@@ -124,6 +126,7 @@
             <p id="home-address-status" class="directions-help" role="status"></p>
             <button id="save-home-address" type="submit" class="button secondary">Save home address</button>
           </form>
+          <p id="arrival-alert" class="directions-warning" role="status" hidden></p>
           <div id="employee-assignment" class="route-notes"></div>
           <div id="employee-nearby-hubs" class="admin-list"></div>
         </div>
@@ -167,7 +170,7 @@
       </div>
     </div>
   </section>
-  <footer><span>ShuttleScope <span aria-hidden="true">/</span> CMPE 272</span><span>Schedules and positions reflect stored network data.</span></footer>
+  <footer><span>ShuttleScope <span aria-hidden="true">/</span> CMPE 272</span><span>All shuttle times are shown in Pacific time.</span></footer>
 </main>
 </body>
 </html>

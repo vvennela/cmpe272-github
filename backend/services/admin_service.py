@@ -4,6 +4,7 @@ from email_validator import EmailNotValidError, validate_email
 from flask import current_app
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, HTTPException, NotFound
 
 from backend.database import db
 from backend.models import Employee, User
@@ -15,7 +16,7 @@ from backend.repositories import (
     shuttle_repository,
     user_repository,
 )
-from backend.services import google_maps
+from backend.services import google_maps, gps_tracking
 from backend.services.fleet_capacity import check_route_schedule, check_shuttle_capacity, lock_fleet_writes
 from backend.services.geo import parse_lat_lng
 
@@ -344,7 +345,11 @@ def update_shuttle(shuttle_id, data):
         if not isinstance(data["isActive"], bool):
             raise BadRequest("isActive must be a boolean.")
         shuttle.is_active = data["isActive"]
+        if not shuttle.is_active and shuttle.tracking_route_id is not None:
+            gps_tracking.end_tracking(shuttle)
     if "latitude" in data or "longitude" in data:
+        if shuttle.tracking_route_id is not None:
+            raise Conflict("Stop GPS sharing before changing the shuttle position manually.")
         try:
             lat, lng = parse_lat_lng(
                 data.get("latitude", shuttle.latitude),
@@ -359,20 +364,9 @@ def update_shuttle(shuttle_id, data):
 
 
 def update_shuttle_position(shuttle_id, data, actor):
-    shuttle = shuttle_repository.get_shuttle(shuttle_id)
-    if shuttle is None:
-        raise NotFound("Shuttle not found.")
-    if actor.role == "DRIVER":
-        assigned = any(route.driver_user_id == actor.id and route.is_active for route in shuttle.routes)
-        if not assigned:
-            raise Forbidden("Drivers can only update positions for shuttles on their assigned routes.")
-    try:
-        lat, lng = parse_lat_lng(data.get("latitude"), data.get("longitude"), required=True)
-    except ValueError as exc:
-        raise BadRequest(str(exc)) from exc
-    shuttle_repository.update_shuttle_position(shuttle, latitude=lat, longitude=lng)
+    shuttle = gps_tracking.update_position(shuttle_id, data, actor)
     db.session.commit()
-    return serialize_shuttle(shuttle_repository.get_shuttle(shuttle.id))
+    return serialize_shuttle(shuttle)
 
 
 def delete_shuttle(shuttle_id):
@@ -557,6 +551,11 @@ def update_route(route_id, data):
         if len(route.employees) > replacement.capacity:
             raise Conflict("The replacement shuttle has fewer seats than the route's assigned riders.")
     stops = parsed.pop("stops")
+    if route.shuttle.tracking_route_id == route.id and (
+        stops is not None or any(parsed[field] != getattr(route, field) for field in
+                                 ("shuttle_id", "driver_user_id", "pickup_location_id", "is_active"))
+    ):
+        gps_tracking.end_tracking(route.shuttle)
     for field, value in parsed.items():
         setattr(route, field, value)
     if stops is not None:

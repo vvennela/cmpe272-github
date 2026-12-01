@@ -1,0 +1,40 @@
+services:
+  jenkins:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false
+    volumes:
+      - home:/var/jenkins_home
+      - ../.secrets:/run/jenkins-secrets:ro
+      - agent-auth:/run/agent
+      - ./init.groovy:/var/jenkins_home/init.groovy.d/01-setup.groovy:ro
+  agent:
+    build:
+      context: ..
+      dockerfile: jenkins/agent.Dockerfile
+    environment:
+      FLEET_TEST_DATABASE_URL: postgresql+psycopg2://tester:ci-only@ci-db/ci
+    volumes:
+      - agent-auth:/run/agent:ro
+      - ../.secrets/deploy:/run/deploy:ro
+    depends_on:
+      ci-db:
+        condition: service_healthy
+      jenkins:
+        condition: service_started
+  ci-db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: tester
+      POSTGRES_PASSWORD: ci-only
+      POSTGRES_DB: ci
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tester", "-d", "ci"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  home:
+  agent-auth:

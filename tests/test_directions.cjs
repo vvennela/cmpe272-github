@@ -11,7 +11,7 @@ const other = { ...hub, id: '2', name: 'Berryessa' };
 const route = { duration:'600s', distanceMeters:1200, polyline:{encodedPolyline:'test-path'}, warnings:['Use sidewalks.'], legs:[{steps:[{navigationInstruction:{instructions:'Walk north.'}},{transitDetails:{transitLine:{nameShort:'22'},stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'}}}}]}] };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const networkRoute = { id:'10', hubId:'1', shuttleId:'5', capacity:24, riders:2, departure:'07:30:00', arrival:'08:25:00', stops:[{name:'Office',position:{lat:37.3361,lng:-121.8856}}] };
-async function setup(t, directionsResponse, browserMap = false, authenticated = false) {
+async function setup(t, directionsResponse, browserMap = false, authenticated = false, getShuttles) {
   const dom = new JSDOM(html, { url:'http://localhost/?hub=1', runScripts:'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window;
@@ -20,7 +20,8 @@ async function setup(t, directionsResponse, browserMap = false, authenticated = 
   w.fetch = async (url, options = {}) => {
     calls.push({url,options});
     if (url.endsWith('/network')) return {ok:true,json:async()=>({hubs:[hub,other],routes:[networkRoute]})};
-    if (url.endsWith('/shuttles')) return {ok:true,json:async()=>({shuttles:[{id:'5',position:{lat:37.36,lng:-122.02}}]})};
+    if (url.endsWith('/shuttles') && getShuttles) return {ok:true,json:async()=>({shuttles:getShuttles()})};
+    if (url.endsWith('/shuttles')) return {ok:true,json:async()=>({shuttles:[{id:'5',status:'live',updatedAt:'2026-11-30T16:00:00Z',routeId:null,position:{lat:37.36,lng:-122.02}}]})};
     if (url.includes('/nearby')) return {ok:true,json:async()=>({places:[]})};
     return directionsResponse ? directionsResponse(url, options) : {ok:true,json:async()=>({routes:[route]})};
   };
@@ -273,4 +274,25 @@ test('finding another address at the same hub clears the previous trip', async t
   assert.equal($('show-route').hidden, true);
   assert.equal($('directions-results').querySelector('.directions-summary'), null);
   assert.equal($('directions-origin').value, '2 Main St');
+});
+
+test('a late ETA for a previous GPS fix cannot overwrite a newer arrival', async t => {
+  let stamp = '2026-11-30T16:00:00Z';
+  const pending = [];
+  const vehicle = () => [{id: '5', routeId: '10', status: 'live', updatedAt: stamp, position: hub.position}];
+  const { $, w } = await setup(t, () => new Promise(resolve => pending.push(resolve)), true, false, vehicle);
+  assert.equal(pending.length, 1);
+  Object.defineProperty(w.document, 'hidden', {value: false});
+  stamp = '2026-11-30T16:00:10Z';
+  w.document.dispatchEvent(new w.Event('visibilitychange'));
+  await tick(); await tick();
+  assert.equal(pending.length, 2);
+  function reply(index, arrivalAt) {
+    pending[index]({ok: true, json: async () => ({status: 'live', source: 'google_routes', arrivalAt})});
+  }
+  reply(1, '2026-11-30T16:08:00Z');
+  await tick();
+  reply(0, '2026-11-30T16:04:00Z');
+  await tick();
+  assert.equal($('shuttle-tracking').querySelector('.tracking-eta time').dateTime, '2026-11-30T16:08:00Z');
 });
