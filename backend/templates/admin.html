@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="ShuttleScope administration dashboard">
+  <title>ShuttleScope · Administration</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to admin dashboard</a>
+{% include '_header.html' %}
+<main id="main" class="admin-layout">
+  {% if denied %}
+  <section class="panel admin-denied">
+    <p class="eyebrow">ADMINISTRATION</p>
+    <h1>Admin access required</h1>
+    <p>Your account does not have permission to view this dashboard.</p>
+    <a class="button primary" href="{{ url_for('dashboard') }}">Return to commuter dashboard</a>
+  </section>
+  {% else %}
+  <section class="admin-intro">
+    <p class="eyebrow">ADMINISTRATION</p>
+    <h1>Network overview</h1>
+    <p>Read-only development view of users and shuttle network inventory.</p>
+  </section>
+  <section class="admin-metrics" aria-label="Platform summary">
+    <article><span>Accounts</span><strong>{{ summary.users }}</strong><small>{{ summary.admins }} admins · {{ summary.employees }} employees</small></article>
+    <article><span>Pickup hubs</span><strong>{{ summary.hubs }}</strong><small>Active network locations</small></article>
+    <article><span>Shuttle routes</span><strong>{{ summary.routes }}</strong><small>{{ summary.assigned }} assigned riders</small></article>
+    <article><span>Shuttles</span><strong>{{ summary.shuttles }}</strong><small>Stored fleet inventory</small></article>
+  </section>
+  <section class="panel admin-users" aria-labelledby="admin-users-heading">
+    <div class="schedule-header"><div><p class="eyebrow">ACCOUNTS</p><h2 id="admin-users-heading">Registered users</h2></div><span class="tag">{{ summary.users }} total</span></div>
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead>
+        <tbody>
+        {% for user in users %}
+          <tr><td>{{ user.name }}</td><td>{{ user.email or 'Not provisioned' }}</td><td><span class="role-tag {{ 'admin' if user.role == 'ADMIN' else '' }}">{{ user.role }}</span></td></tr>
+        {% else %}
+          <tr><td colspan="3">No accounts have been registered.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</main>
+</body>
+</html>
