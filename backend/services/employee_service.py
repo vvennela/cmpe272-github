@@ -1,4 +1,5 @@
-from werkzeug.exceptions import BadRequest, HTTPException
+from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException
 
 from backend.database import db
 from backend.services.fleet_capacity import lock_fleet_writes
@@ -7,6 +8,7 @@ from backend.repositories import (
     employee_repository,
     location_repository,
     route_repository,
+    user_repository,
 )
 from backend.services import google_maps
 from backend.services.geo import distance_km, parse_lat_lng
@@ -107,6 +109,12 @@ def get_employee_dashboard_state(user):
         }
 
     return {
+        "user": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+        },
         "home": {
             "address": user.address,
             "latitude": float(user.latitude) if user.latitude is not None else None,
@@ -119,9 +127,9 @@ def get_employee_dashboard_state(user):
     }
 
 
-def update_home_address(user, data):
-    """Save an employee home address and geocode or validate its coordinates."""
-    address = (data.get("address") or "").strip()
+# Validate, optionally geocode, and apply a home address/coordinate update onto user.
+def _apply_home_address(user, data):
+    address = (data.get("address") or "").strip() if "address" in data else user.address
     if not address or len(address) > 500:
         raise BadRequest("Enter a home address of 500 characters or fewer.")
     try:
@@ -130,7 +138,7 @@ def update_home_address(user, data):
         raise BadRequest(str(exc)) from exc
 
     geocode_warning = None
-    if lat is None and lng is None:
+    if lat is None and lng is None and ("address" in data or (user.latitude is None and user.longitude is None)):
         try:
             geo = google_maps.geocode_address(address)
         except (HTTPException, ValueError):
@@ -140,12 +148,62 @@ def update_home_address(user, data):
         else:
             geocode_warning = "Address saved, but coordinates could not be geocoded automatically."
 
-    lock_fleet_writes()
     user.address = address
     if lat is not None and lng is not None:
         user.latitude = lat
         user.longitude = lng
+    return geocode_warning
+
+
+def update_home_address(user, data):
+    """Save an employee home address and geocode or validate its coordinates."""
+    lock_fleet_writes()
+    geocode_warning = _apply_home_address(user, {**data, "address": data.get("address")})
     db.session.commit()
+
+    payload = get_employee_dashboard_state(user)
+    if geocode_warning:
+        payload["warning"] = geocode_warning
+    return payload
+
+
+# Validate and save self-service updates to the signed-in user's name, email, password, or home address.
+def update_profile(user, data):
+    lock_fleet_writes()
+    if "name" in data:
+        name = data.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
+            raise BadRequest("Enter a name using 100 characters or fewer.")
+        user.name = name.strip()
+
+    if "email" in data:
+        try:
+            email = user_repository.normalize_email(data.get("email"))
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        existing = user_repository.get_by_email(email)
+        if existing is not None and existing.id != user.id:
+            raise Conflict("An account already uses this email address.")
+        user.email = email
+
+    new_password = data.get("newPassword")
+    if new_password is not None and new_password != "":
+        current_password = data.get("currentPassword")
+        if not isinstance(current_password, str) or not user.check_password(current_password):
+            raise Forbidden("Current password is incorrect.")
+        if not isinstance(new_password, str) or not 15 <= len(new_password) <= 128:
+            raise BadRequest("Password must be between 15 and 128 characters.")
+        user.set_password(new_password)
+
+    geocode_warning = None
+    if any(field in data for field in ("address", "latitude", "longitude")):
+        geocode_warning = _apply_home_address(user, data)
+
+    try:
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise Conflict("An account already uses this email address.") from exc
 
     payload = get_employee_dashboard_state(user)
     if geocode_warning:

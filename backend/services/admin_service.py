@@ -1,9 +1,7 @@
 from datetime import time
 
-from email_validator import EmailNotValidError, validate_email
 from flask import current_app
 from sqlalchemy.exc import IntegrityError
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
 from werkzeug.exceptions import BadRequest, Conflict, HTTPException, NotFound
 
 from backend.database import db
@@ -182,34 +180,40 @@ def update_company(data):
     return serialize_company(company)
 
 
-# Return active driver accounts for admin route assignment dropdowns.
+# Serialize a driver user account with contact details, status, and assigned routes.
+def serialize_driver(user):
+    return {
+        "id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "address": user.address,
+        "role": user.role,
+        "isActive": bool(user.is_active),
+        "assignedRoutes": [
+            {"id": route.id, "name": route.name or f"Route {route.id}"}
+            for route in user.driven_routes
+        ],
+    }
+
+
+# Return all driver accounts formatted for admin management and route dropdowns.
 def list_drivers():
-    drivers = user_repository.list_drivers(active_only=True)
-    return [{"id": d.id, "name": d.name, "email": d.email} for d in drivers]
+    drivers = user_repository.list_drivers(active_only=False)
+    return [serialize_driver(d) for d in drivers]
 
 
-# Return all employee accounts optionally filtered by a search string.
-def list_employees(search=None):
-    return [serialize_employee_user(u) for u in employee_repository.list_employees(search=search, include_inactive=True)]
-
-
-# Validate inputs and create a new employee user account and empty rider record.
-def create_employee(data):
+# Validate inputs and create an active EMPLOYEE or DRIVER user account cleanly.
+def _create_user_account(data, *, role):
     name = data.get("name")
     address = data.get("address")
-    email_raw = data.get("email")
     password = data.get("password")
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
         raise BadRequest("Name must be 1 to 100 characters.")
     if not isinstance(address, str) or not address.strip() or len(address.strip()) > 500:
         raise BadRequest("Address must be 1 to 500 characters.")
-    if not isinstance(email_raw, str) or not email_raw.strip() or len(email_raw.strip()) > 254:
-        raise BadRequest("Enter a valid email address.")
     try:
-        email = validate_email(
-            email_raw.strip(), check_deliverability=False, allow_smtputf8=False
-        ).ascii_email.lower()
-    except EmailNotValidError as exc:
+        email = user_repository.normalize_email(data.get("email"))
+    except ValueError as exc:
         raise BadRequest("Enter a valid email address.") from exc
     if not isinstance(password, str) or not 15 <= len(password) <= 128:
         raise BadRequest("Password must be between 15 and 128 characters.")
@@ -217,18 +221,15 @@ def create_employee(data):
         raise Conflict("An account already uses this email address.")
 
     address = address.strip()
-    try:
-        latitude, longitude = _resolve_coords(
-            address, data.get("latitude"), data.get("longitude"), required=False
-        )
-    except BadRequest:
-        raise
+    latitude, longitude = _resolve_coords(
+        address, data.get("latitude"), data.get("longitude"), required=False
+    )
 
     user = User(
         name=name.strip(),
         address=address,
         email=email,
-        role="EMPLOYEE",
+        role=role,
         latitude=latitude,
         longitude=longitude,
     )
@@ -236,12 +237,70 @@ def create_employee(data):
     db.session.add(user)
     try:
         db.session.flush()
-        db.session.add(Employee(user_id=user.id))
+        if role == "EMPLOYEE":
+            db.session.add(Employee(user_id=user.id))
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
         raise Conflict("An account already uses this email address.") from exc
+    return user
+
+
+# Return all employee accounts optionally filtered by a search string.
+def list_employees(search=None):
+    return [serialize_employee_user(u) for u in employee_repository.list_employees(search=search, include_inactive=True)]
+
+
+# Validate inputs and create a new employee user account and initial rider record.
+def create_employee(data):
+    user = _create_user_account(data, role="EMPLOYEE")
     return serialize_employee_user(user_repository.get_user_with_employee(user.id))
+
+
+# Validate inputs and create a new shuttle driver user account.
+def create_driver(data):
+    user = _create_user_account(data, role="DRIVER")
+    return serialize_driver(user_repository.get_driver(user.id))
+
+
+# Update a driver account's name, address, or active status.
+def update_driver(user_id, data):
+    lock_fleet_writes()
+    user = user_repository.get_driver(user_id)
+    if user is None:
+        raise NotFound("Driver not found.")
+
+    if "name" in data:
+        name = (data.get("name") or "").strip()
+        if not name or len(name) > 100:
+            raise BadRequest("Name must be 1 to 100 characters.")
+        user.name = name
+
+    if "address" in data:
+        address = (data.get("address") or "").strip()
+        if not address or len(address) > 500:
+            raise BadRequest("Address must be 1 to 500 characters.")
+        user.address = address
+
+    if "isActive" in data:
+        if not isinstance(data["isActive"], bool):
+            raise BadRequest("isActive must be a boolean.")
+        user.is_active = data["isActive"]
+
+    db.session.commit()
+    return serialize_driver(user_repository.get_driver(user.id))
+
+
+# Delete a driver account when no shuttle routes reference them.
+def delete_driver(user_id):
+    lock_fleet_writes()
+    user = user_repository.get_driver(user_id)
+    if user is None:
+        raise NotFound("Driver not found.")
+    if user.driven_routes:
+        raise Conflict("Driver is assigned to existing routes; unassign or deactivate them instead.")
+    db.session.delete(user)
+    db.session.commit()
 
 
 # Fetch a single employee account by user ID or raise 404.

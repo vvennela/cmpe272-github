@@ -19,8 +19,8 @@
       <button type="submit" class="button secondary compact">Log out</button>
     </form>
     {% else %}
-    <a href="{{ url_for('auth.login') }}" class="account-login">Log in</a>
-    <a href="{{ url_for('auth.signup') }}" class="button primary compact">Create account</a>
+    <!-- Public portal exposes login only; accounts are provisioned by administrators. -->
+    <a href="{{ url_for('auth.login') }}" class="button primary compact">Log in</a>
     {% endif %}
   </div>
 </header>

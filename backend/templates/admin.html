@@ -29,6 +29,7 @@
     <a href="#company-heading">Company</a>
     <a href="#location-heading">Locations</a>
     <a href="#route-heading">Routes</a>
+    <a href="#driver-heading">Drivers</a>
     <a href="#employee-heading">Employees</a>
   </nav>
 
@@ -203,6 +204,36 @@
       <div id="route-list" class="admin-list"></div>
     </section>
   </div>
+
+  <!-- Driver account creation, activation & removal -->
+  <section class="panel admin-section" aria-labelledby="driver-heading">
+    <div class="section-heading">
+      <div><h2 id="driver-heading">Drivers</h2></div>
+    </div>
+    <div class="employee-create-panel">
+      <div>
+        <h3>Create driver account</h3>
+        <p class="muted">Add a shuttle driver account (DRIVER role). Share the initial password (at least 15 characters) securely so the driver can sign in and stream shuttle GPS.</p>
+      </div>
+      <form id="driver-create-form" class="employee-create-form">
+        <label for="driver-create-name">Full name
+          <input id="driver-create-name" name="name" type="text" autocomplete="name" maxlength="100" required>
+        </label>
+        <label for="driver-create-email">Email address
+          <input id="driver-create-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+        </label>
+        <label class="employee-create-wide" for="driver-create-address">Depot / base address
+          <input id="driver-create-address" name="address" type="text" autocomplete="street-address" maxlength="500" required placeholder="e.g. 200 Shuttle Yard Way, San Jose, CA">
+        </label>
+        <label class="employee-create-wide" for="driver-create-password">Initial password
+          <input id="driver-create-password" name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required>
+        </label>
+        <p id="driver-create-status" class="field-error employee-create-wide" role="status" aria-live="polite"></p>
+        <button type="submit" class="button primary employee-create-wide">Create driver</button>
+      </form>
+    </div>
+    <div id="driver-list" class="admin-list"></div>
+  </section>
 
   <!-- Employee creation, search, assignments & deactivation -->
   <section class="panel admin-section" aria-labelledby="employee-heading">

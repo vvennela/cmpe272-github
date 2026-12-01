@@ -135,7 +135,7 @@
       </div>
       <p id="commute-company-destination" class="muted">Company destination loads automatically after sign-in.</p>
     </div>
-    <p id="commute-guest-note" class="muted">Log in or create an account to save your home address, view your assigned shuttle, and compare multimodal commutes to your workplace.</p>
+    <p id="commute-guest-note" class="muted">Log in with your company credentials to update your profile, save your home address, view your assigned shuttle, and plan commutes to your workplace.</p>
     <div id="commute-authenticated" hidden>
       <div class="commute-grid">
         <div class="commute-profile-area">
@@ -150,6 +150,22 @@
             <p id="home-address-status" class="directions-help" role="status"></p>
             <button id="save-home-address" type="submit" class="button secondary">Save home address</button>
           </form>
+          <!-- Self-service account info & password editor for signed-in users -->
+          <details class="coordinate-details">
+            <summary>Edit your account details &amp; password</summary>
+            <form id="profile-account-form" class="admin-form" novalidate>
+              <label for="profile-name-input">Full name</label>
+              <input id="profile-name-input" type="text" maxlength="100" required autocomplete="name">
+              <label for="profile-email-input">Email address</label>
+              <input id="profile-email-input" type="email" maxlength="254" required autocomplete="email">
+              <label for="profile-current-password">Current password (required to change password)</label>
+              <input id="profile-current-password" type="password" maxlength="128" autocomplete="current-password">
+              <label for="profile-new-password">New password (optional, 15–128 characters)</label>
+              <input id="profile-new-password" type="password" minlength="15" maxlength="128" autocomplete="new-password">
+              <p id="profile-account-status" class="directions-help" role="status"></p>
+              <button id="save-profile-account" type="submit" class="button secondary compact">Save account details</button>
+            </form>
+          </details>
           <p id="arrival-alert" class="directions-warning" role="status" hidden></p>
           <div id="employee-assignment" class="route-notes"></div>
           <div id="employee-nearby-hubs" class="admin-list"></div>

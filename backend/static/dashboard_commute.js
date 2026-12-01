@@ -15,6 +15,8 @@
 
     // Populate the signed-in employee's home coordinates, assignment summary, and nearby hubs.
     function renderEmployeeState(profile) {
+      if ($('profile-name-input') && profile.user) $('profile-name-input').value = profile.user.name || '';
+      if ($('profile-email-input') && profile.user) $('profile-email-input').value = profile.user.email || '';
       $('home-address-input').value = profile.home?.address || '';
       $('home-lat-input').value = profile.home?.latitude ?? '';
       $('home-lng-input').value = profile.home?.longitude ?? '';
@@ -167,6 +169,39 @@
         $('home-address-status').textContent = err.message;
       }
     });
+
+    // Submit self-service name, email, or password changes for the signed-in user.
+    if ($('profile-account-form')) {
+      $('profile-account-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const status = $('profile-account-status');
+        status.textContent = 'Saving account details…';
+        const payload = {
+          name: $('profile-name-input').value,
+          email: $('profile-email-input').value,
+        };
+        const newPassword = $('profile-new-password').value;
+        if (newPassword) {
+          payload.currentPassword = $('profile-current-password').value;
+          payload.newPassword = newPassword;
+        }
+        try {
+          const updated = await request('/api/employee/profile', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
+            body: JSON.stringify(payload),
+          });
+          renderEmployeeState(updated);
+          $('profile-current-password').value = '';
+          $('profile-new-password').value = '';
+          const headerName = document.querySelector('.account-name');
+          if (headerName && updated.user?.name) headerName.textContent = updated.user.name;
+          status.textContent = 'Account details updated.';
+        } catch (err) {
+          status.textContent = err.message;
+        }
+      });
+    }
 
     $('commute-plan-form').addEventListener('submit', async (e) => {
       e.preventDefault();

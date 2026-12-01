@@ -21,6 +21,16 @@ def employee_api_error(error):
     return {"error": error.description}, error.code
 
 
+# Parse JSON request body and verify CSRF token for mutating employee endpoints.
+def _json_with_csrf():
+    if not verify_csrf():
+        raise Forbidden("Invalid or missing CSRF token.")
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise BadRequest("Expected a JSON object.")
+    return body
+
+
 @employee_bp.get("/profile")
 @login_required
 def get_profile():
@@ -28,16 +38,19 @@ def get_profile():
     return employee_service.get_employee_dashboard_state(g.user)
 
 
+# Update the signed-in employee's account info (name, email, password, or address).
+@employee_bp.patch("/profile")
+@login_required
+def patch_profile():
+    """Update the signed-in user's self-service account profile details."""
+    return employee_service.update_profile(g.user, _json_with_csrf())
+
+
 @employee_bp.put("/home-address")
 @login_required
 def put_home_address():
     """Update the signed-in employee's saved home address and coordinates."""
-    if not verify_csrf():
-        raise Forbidden("Invalid or missing CSRF token.")
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict):
-        raise BadRequest("Expected a JSON object.")
-    return employee_service.update_home_address(g.user, body)
+    return employee_service.update_home_address(g.user, _json_with_csrf())
 
 
 @employee_bp.get("/arrival-alert")

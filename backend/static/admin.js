@@ -254,6 +254,56 @@ import { initFleetPlanner } from "./fleet_planner.js";
     });
   }
 
+  // Render driver account cards with activation toggle and delete controls.
+  function renderDrivers() {
+    const list = $('driver-list');
+    if (!list) return;
+    list.replaceChildren();
+    if (!state.drivers.length) {
+      list.append(el('p', 'No drivers registered yet.', 'empty'));
+      return;
+    }
+    state.drivers.forEach((driver) => {
+      const card = el('article', null, 'admin-card');
+      const routesLabel = driver.assignedRoutes?.length
+        ? `Assigned routes: ${driver.assignedRoutes.map((r) => r.name).join(', ')}`
+        : 'No routes assigned';
+      card.append(
+        el('strong', `${driver.name} (${driver.email || 'no email'}) · ${driver.isActive ? 'Active' : 'Inactive'}`),
+        el('p', `Base / address: ${driver.address || 'Not set'} · ${routesLabel}`, 'muted'),
+      );
+      const actions = el('div', null, 'admin-actions');
+      const activeBtn = el('button', driver.isActive ? 'Deactivate' : 'Reactivate', 'button secondary compact');
+      activeBtn.type = 'button';
+      activeBtn.addEventListener('click', async () => {
+        await api(`/api/admin/drivers/${driver.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !driver.isActive }) });
+        await loadAll();
+      });
+      const delBtn = el('button', 'Delete', 'button secondary compact employee-delete');
+      delBtn.type = 'button';
+      delBtn.setAttribute('aria-label', `Delete driver ${driver.name}`);
+      delBtn.addEventListener('click', async () => {
+        if (!window.confirm(`Permanently delete driver ${driver.name}? This cannot be undone.`)) return;
+        delBtn.disabled = true;
+        try {
+          await api(`/api/admin/drivers/${driver.id}`, { method: 'DELETE' });
+          await loadAll();
+        } catch (err) {
+          const status = el('p', err.message, 'field-error');
+          status.setAttribute('role', 'status');
+          status.setAttribute('aria-live', 'polite');
+          card.querySelector('.employee-delete-status')?.remove();
+          status.classList.add('employee-delete-status');
+          card.append(status);
+          delBtn.disabled = false;
+        }
+      });
+      actions.append(activeBtn, delBtn);
+      card.append(actions);
+      list.append(card);
+    });
+  }
+
   // Fetch monitoring data, locations, drivers, and employees, then refresh all admin lists and selects.
   async function loadAll() {
     $('admin-status').textContent = 'Refreshing operations…';
@@ -281,8 +331,9 @@ import { initFleetPlanner } from "./fleet_planner.js";
 
       const activeShuttles = state.shuttles.filter((s) => s.isActive);
       const activeLocs = state.locations.filter((l) => l.isActive);
+      const activeDrivers = state.drivers.filter((d) => d.isActive !== false);
       populateSelect($('route-shuttle'), activeShuttles, (s) => `${s.name} (${s.capacity} seats)`);
-      populateSelect($('route-driver'), state.drivers, (d) => d.name, 'Unassigned');
+      populateSelect($('route-driver'), activeDrivers, (d) => d.name, 'Unassigned');
       populateSelect($('route-origin'), activeLocs, (l) => `${l.name} (#${l.id})`);
       populateSelect($('route-destination'), activeLocs, (l) => `${l.name} (#${l.id})`, 'Use company / end stop');
 
@@ -296,6 +347,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
       renderLocations();
       renderPickerExistingLocations(mon.company);
       renderRoutes();
+      renderDrivers();
       renderEmployees();
       $('admin-status').textContent = 'Operations loaded.';
     } catch (err) {
@@ -490,6 +542,35 @@ import { initFleetPlanner } from "./fleet_planner.js";
   });
 
   $('admin-refresh').addEventListener('click', loadAll);
+  // Submit new driver account creation and refresh driver and route dropdown state.
+  if ($('driver-create-form')) {
+    $('driver-create-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const submit = form.querySelector('button[type="submit"]');
+      const status = $('driver-create-status');
+      status.textContent = '';
+      submit.disabled = true;
+      try {
+        await api('/api/admin/drivers', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: $('driver-create-name').value.trim(),
+            email: $('driver-create-email').value.trim(),
+            address: $('driver-create-address').value.trim(),
+            password: $('driver-create-password').value,
+          }),
+        });
+        form.reset();
+        status.textContent = 'Driver account created. Share the initial password securely.';
+        await loadAll();
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  }
   $('employee-search-form').addEventListener('submit', (e) => { e.preventDefault(); loadAll(); });
   $('employee-create-form').addEventListener('submit', async (e) => {
     e.preventDefault();

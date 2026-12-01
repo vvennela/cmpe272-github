@@ -7,7 +7,7 @@ from sqlalchemy.exc import OperationalError
 
 from backend.app import create_app
 from backend.database import db
-from backend.models import User
+from backend.models import Employee, User
 
 
 class AccountTest(unittest.TestCase):
@@ -23,52 +23,59 @@ class AccountTest(unittest.TestCase):
             db.session.remove()
             db.engine.dispose()
 
-    def csrf(self, page="/signup"):
+    def csrf(self, page="/login"):
         response = self.client.get(page)
         return re.search(rb'name="csrf_token" value="([^"]+)"', response.data).group(1).decode()
 
-    def signup(self, **extra):
-        data = {"name": "Test employee", "email": "commuter@example.com", "address": "1 Example Road", "password": "A long test passphrase!", "confirm_password": "A long test passphrase!", "csrf_token": self.csrf()}
-        data.update(extra)
-        return self.client.post("/signup", data=data, headers={"Accept": "application/json"})
+    def create_account(self, *, name="Test employee", email="commuter@example.com", address="1 Example Road", password="A long test passphrase!", role="EMPLOYEE", is_active=True):
+        with self.app.app_context():
+            user = User(name=name, address=address, email=email, role=role, is_active=is_active)
+            user.set_password(password)
+            db.session.add(user)
+            db.session.flush()
+            if role == "EMPLOYEE":
+                db.session.add(Employee(user_id=user.id))
+            db.session.commit()
+            return user.id
+
+    def login(self, email="commuter@example.com", password="A long test passphrase!", accept_json=True):
+        headers = {"Accept": "application/json"} if accept_json else {}
+        return self.client.post(
+            "/login",
+            data={"csrf_token": self.csrf("/login"), "email": email, "password": password},
+            headers=headers,
+        )
 
     def logout(self):
         with self.client.session_transaction() as session:
             token = session["csrf_token"]
         return self.client.post("/logout", data={"csrf_token": token})
 
-    def test_signup_signs_in_employee_and_hashes_password(self):
-        response = self.signup(role="ADMIN", email=" Commuter@EXAMPLE.COM ")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json, {"redirect": "/"})
-        with self.app.app_context():
-            user = db.session.execute(db.select(User)).scalar_one()
-            self.assertEqual(user.email, "commuter@example.com")
-            self.assertEqual(user.role, "EMPLOYEE")
-            self.assertTrue(user.check_password("A long test passphrase!"))
-            self.assertNotEqual(user.password_hash, "A long test passphrase!")
-        with self.client.session_transaction() as session:
-            self.assertIsInstance(session["user_id"], int)
-            self.assertNotIn("password", session)
-            self.assertNotIn("address", session)
-        self.assertIn(b"Test employee", self.client.get("/").data)
-        self.assertIn(b"Log out", self.client.get("/").data)
-        self.assertNotIn(b"password_hash", response.data)
+    def test_public_signup_is_disabled_and_portal_is_login_only(self):
+        self.assertEqual(self.client.get("/signup").status_code, 404)
+        self.assertEqual(self.client.post("/signup", data={}).status_code, 404)
+        for path in ("/", "/login"):
+            html = self.client.get(path).data
+            self.assertIn(b"Log in", html)
+            self.assertNotIn(b"Create account", html)
+            self.assertNotIn(b"Create an account", html)
+            self.assertNotIn(b"/signup", html)
 
     def test_login_normalizes_email_and_rotates_csrf(self):
-        self.signup()
-        self.logout()
+        self.create_account()
         token = self.csrf("/login")
         response = self.client.post("/login", data={"csrf_token": token, "email": "COMMUTER@example.com", "password": "A long test passphrase!"})
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.location, "/")
         with self.client.session_transaction() as session:
             self.assertNotEqual(session["csrf_token"], token)
-            self.assertIn("user_id", session)
+            self.assertIsInstance(session["user_id"], int)
+        self.assertIn(b"Test employee", self.client.get("/").data)
+        self.assertIn(b"Log out", self.client.get("/").data)
+        self.assertNotIn(b"password_hash", response.data)
 
     def test_invalid_credentials_are_generic(self):
-        self.signup()
-        self.logout()
+        self.create_account()
         token = self.csrf("/login")
         results = []
         for email in ("commuter@example.com", "missing@example.com"):
@@ -79,36 +86,29 @@ class AccountTest(unittest.TestCase):
         with self.client.session_transaction() as session:
             self.assertNotIn("user_id", session)
 
-    def test_duplicate_email_is_rejected_without_creating_second_user(self):
-        self.signup()
-        self.logout()
-        response = self.signup(email="COMMUTER@example.com")
-        self.assertEqual(response.status_code, 409)
-        self.assertIn("email", response.json["errors"])
-        with self.app.app_context():
-            self.assertEqual(db.session.query(User).count(), 1)
-
-    def test_validates_signup_fields_and_password_match(self):
-        response = self.signup(name="", address="", email="invalid", password="short", confirm_password="different")
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(set(response.json["errors"]), {"name", "address", "email", "password", "confirm_password"})
-        with self.app.app_context():
-            self.assertEqual(db.session.query(User).count(), 0)
+    def test_deactivated_account_cannot_log_in(self):
+        self.create_account(is_active=False)
+        response = self.login()
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("deactivated", response.json["error"])
 
     def test_csrf_is_required_for_all_account_posts(self):
-        for page in ("/signup", "/login", "/logout"):
+        for page in ("/login", "/logout"):
             for token in ("", "bad", "非ASCII"):
                 response = self.client.post(page, data={"csrf_token": token}, headers={"Accept": "application/json"})
                 self.assertEqual(response.status_code, 403)
 
     def test_logout_requires_post_and_removes_identity(self):
-        self.signup()
+        self.create_account()
+        self.assertEqual(self.login().status_code, 200)
         self.assertEqual(self.client.get("/logout").status_code, 405)
         response = self.logout()
         self.assertEqual(response.status_code, 303)
         with self.client.session_transaction() as session:
             self.assertNotIn("user_id", session)
-        self.assertIn(b"Create account", self.client.get("/").data)
+        home_html = self.client.get("/").data
+        self.assertIn(b"Log in", home_html)
+        self.assertNotIn(b"Create account", home_html)
 
     def test_stale_user_session_becomes_anonymous(self):
         with self.client.session_transaction() as session:
@@ -118,7 +118,7 @@ class AccountTest(unittest.TestCase):
             self.assertNotIn("user_id", session)
 
     def test_session_and_private_page_settings(self):
-        response = self.client.get("/signup")
+        response = self.client.get("/login")
         cookie = response.headers["Set-Cookie"]
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Lax", cookie)
@@ -126,10 +126,8 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(self.app.permanent_session_lifetime.total_seconds(), 8 * 3600)
         self.assertFalse(self.app.config["SESSION_REFRESH_EACH_REQUEST"])
 
-    def test_auth_pages_do_not_echo_passwords_or_execute_names(self):
-        response = self.signup(name='<script>alert(1)</script>', password="tiny", confirm_password="tiny")
-        self.assertEqual(response.status_code, 400)
-        html = self.client.post("/signup", data={"csrf_token": self.csrf(), "name": '<script>alert(1)</script>', "password": "DO-NOT-ECHO", "email": "invalid"}).data
+    def test_auth_pages_do_not_echo_passwords_or_execute_html(self):
+        html = self.client.post("/login", data={"csrf_token": self.csrf("/login"), "email": '<script>alert(1)</script>', "password": "DO-NOT-ECHO"}).data
         self.assertNotIn(b"DO-NOT-ECHO", html)
         self.assertNotIn(b"<script>alert(1)</script>", html)
         self.assertIn(b"&lt;script&gt;", html)
@@ -147,8 +145,7 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(self.client.get("/").status_code, 200)
 
     def test_login_ignores_external_redirect_targets(self):
-        self.signup()
-        self.logout()
+        self.create_account()
         response = self.client.post("/login?next=https://example.org", data={"csrf_token": self.csrf("/login"), "email": "commuter@example.com", "password": "A long test passphrase!"})
         self.assertEqual(response.location, "/")
 
@@ -169,17 +166,15 @@ class AccountTest(unittest.TestCase):
             db.engine.dispose()
 
     def test_large_form_returns_controlled_error(self):
-        token = self.csrf()
+        token = self.csrf("/login")
         for headers in ({"Accept": "application/json"}, {}):
-            response = self.client.post("/signup", data={"csrf_token": token, "name": "X" * 20000}, headers=headers)
+            response = self.client.post("/login", data={"csrf_token": token, "email": "X" * 20000}, headers=headers)
             self.assertEqual(response.status_code, 413)
             self.assertIn(b"too large", response.data)
 
     def test_expired_signed_session_is_not_authenticated(self):
         import time
-        self.signup()
-        with self.client.session_transaction() as session:
-            user_id = session["user_id"]
+        user_id = self.create_account()
         serializer = self.app.session_interface.get_signing_serializer(self.app)
         old_time = time.time() - 9 * 3600
         with patch("itsdangerous.timed.time.time", return_value=old_time):
@@ -197,7 +192,8 @@ class AccountTest(unittest.TestCase):
             db.session.add(user)
             db.session.commit()
             self.assertIsNone(user.email)
-        response = self.signup()
+        self.create_account()
+        response = self.login()
         self.assertEqual(response.status_code, 200)
         with self.app.app_context():
             self.assertEqual(db.session.query(User).count(), 2)
@@ -207,7 +203,8 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(anonymous.status_code, 302)
         self.assertEqual(anonymous.location, "/login")
 
-        self.signup()
+        self.create_account()
+        self.login()
         employee = self.client.get("/admin")
         self.assertEqual(employee.status_code, 403)
         self.assertIn(b"You do not have permission to access that page.", employee.data)

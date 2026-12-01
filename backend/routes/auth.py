@@ -1,20 +1,20 @@
-"""Employee signup, login, logout, and role-based access decorators."""
+"""User login, logout, and role-based access decorators."""
 from functools import wraps
 import hmac
 import secrets
 
-from email_validator import EmailNotValidError, validate_email
 from flask import (
     Blueprint, current_app, g, jsonify, redirect, render_template, request,
     session, url_for,
 )
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend.database import db
-from backend.models import Employee, User
+from backend.models import User
+from backend.repositories.user_repository import normalize_email
 
 
 auth = Blueprint("auth", __name__)
@@ -98,18 +98,17 @@ def roles_required(*roles):
     return decorator
 
 
-# Render the login/signup template or return structured field errors for JSON callers.
-def account_page(mode, errors=None, message=None, status=200):
+# Render the login template or return structured field errors for JSON callers.
+def account_page(mode="login", errors=None, message=None, status=200):
     errors = errors or {}
     if request.method == "POST" and wants_json():
         return jsonify(error=message or "Check the highlighted fields.", errors=errors), status
-    values = {key: request.form.get(key, "")[:limit] for key, limit in
-              (("name", 100), ("email", 254), ("address", 500))}
-    return render_template("account.html", mode=mode, errors=errors,
+    values = {"email": request.form.get("email", "")[:254]}
+    return render_template("account.html", mode="login", errors=errors,
                            message=message, values=values), status
 
 
-# Establish a permanent authenticated session after login/signup and redirect to dashboard.
+# Establish a permanent authenticated session after login and redirect to dashboard.
 def signed_in(user):
     session.clear()
     session["user_id"] = user.id
@@ -158,8 +157,7 @@ def protect_account_requests():
         supplied = request.form.get("csrf_token", "")
         expected = session.get("csrf_token", "")
         if not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
-            mode = "signup" if request.endpoint == "auth.signup" else "login"
-            return account_page(mode, message="Your session expired. Reload this page and try again.", status=403)
+            return account_page("login", message="Your session expired. Reload this page and try again.", status=403)
 
 
 # Roll back failed DB operations during auth requests and show a safe error page.
@@ -167,8 +165,7 @@ def protect_account_requests():
 def account_database_error(error):
     db.session.rollback()
     current_app.logger.error("Account database unavailable (%s)", type(error).__name__)
-    mode = "signup" if request.endpoint == "auth.signup" else "login"
-    return account_page(mode, message="Accounts are temporarily unavailable. Try again shortly.", status=503)
+    return account_page("login", message="Accounts are temporarily unavailable. Try again shortly.", status=503)
 
 
 # Handle oversized auth POST payloads (HTTP 413) with a user-friendly message.
@@ -179,12 +176,10 @@ def body_too_large(error):
     return render_template("account.html", mode="login", errors={}, values={}, message="The form is too large. Shorten your entries and try again."), 413
 
 
-# Handle rate-limited login/signup requests (HTTP 429).
+# Handle rate-limited login requests (HTTP 429).
 @auth.errorhandler(429)
 def too_many_requests(error):
-    mode = "signup" if request.endpoint == "auth.signup" else "login"
-    response = account_page(mode, message="Too many attempts. Wait a minute, then try again.", status=429)
-    return response
+    return account_page("login", message="Too many attempts. Wait a minute, then try again.", status=429)
 
 
 # Disable browser/proxy caching and MIME sniffing on auth responses.
@@ -193,57 +188,6 @@ def no_account_cache(response):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
-
-
-# Render the signup page or register a new employee user account.
-@auth.route("/signup", methods=["GET", "POST"])
-@limiter.limit("5 per minute", methods=["POST"])
-def signup():
-    if g.user:
-        return redirect(url_for("dashboard"))
-    if request.method == "GET":
-        return account_page("signup")
-    errors = {}
-    name = request.form.get("name", "").strip()
-    address = request.form.get("address", "").strip()
-    if not name or len(name) > 100:
-        errors["name"] = "Enter your name using 100 characters or fewer."
-    if not address or len(address) > 500:
-        errors["address"] = "Enter your address using 500 characters or fewer."
-    try:
-        email = normalize_email(request.form.get("email", ""))
-    except ValueError:
-        email = None
-        errors["email"] = "Enter a valid email address."
-    password = request.form.get("password", "")
-    if not 15 <= len(password) <= 128:
-        errors["password"] = "Use a password between 15 and 128 characters."
-    if password != request.form.get("confirm_password", ""):
-        errors["confirm_password"] = "The passwords must match."
-    if errors:
-        return account_page("signup", errors=errors, status=400)
-    user = User(name=name, address=address, email=email, role="EMPLOYEE")
-    user.set_password(password)
-    db.session.add(user)
-    try:
-        db.session.flush()
-        db.session.add(Employee(user_id=user.id))
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()
-        return account_page("signup", errors={"email": "This email cannot be registered. Try logging in instead."}, status=409)
-    return signed_in(user)
-
-
-# Validate and normalize an ASCII email address to lowercase.
-def normalize_email(value):
-    if not value or len(value) > 254:
-        raise ValueError("Invalid email")
-    try:
-        result = validate_email(value.strip(), check_deliverability=False, allow_smtputf8=False)
-        return result.ascii_email.lower()
-    except EmailNotValidError as error:
-        raise ValueError("Invalid email") from error
 
 
 # Render the login form or authenticate an existing active user with constant-time check.

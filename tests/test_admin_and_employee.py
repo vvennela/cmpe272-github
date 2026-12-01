@@ -299,3 +299,99 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
         self.assertEqual(eva_profile["home"]["address"], "3 Home St")
         self.assertIsNone(eva_profile["assignedRoute"])
         self.assertNotIn("999 Secret Ln", str(eva_profile))
+
+    def test_admin_driver_creation_management_and_authorization(self):
+        # Non-admins cannot create, update, or delete drivers.
+        self.assertEqual(self.client.post("/api/admin/drivers", json={}).status_code, 401)
+        emp_csrf = self.login_as("eva@example.com", "Employee long passphrase!")
+        self.assertEqual(self.client.post("/api/admin/drivers", json={}, headers={"X-CSRF-Token": emp_csrf}).status_code, 403)
+
+        admin_csrf = self.login_as("admin@example.com", "Admin long passphrase!")
+        headers = {"X-CSRF-Token": admin_csrf}
+        created = self.client.post("/api/admin/drivers", json={
+            "name": "Morgan Driver",
+            "email": "Morgan.Driver@example.com",
+            "address": "200 Yard Way, San Jose, CA",
+            "password": "Driver strong passphrase!",
+        }, headers=headers)
+        self.assertEqual(created.status_code, 201)
+        driver = created.json["driver"]
+        self.assertEqual(driver["role"], "DRIVER")
+        self.assertEqual(driver["email"], "morgan.driver@example.com")
+        self.assertTrue(driver["isActive"])
+
+        # Duplicate emails and weak passwords are rejected.
+        self.assertEqual(self.client.post("/api/admin/drivers", json={
+            "name": "Dup", "email": "morgan.driver@example.com",
+            "address": "1 Yard", "password": "Driver strong passphrase!",
+        }, headers=headers).status_code, 409)
+        self.assertEqual(self.client.post("/api/admin/drivers", json={
+            "name": "Short Pw", "email": "short@example.com",
+            "address": "1 Yard", "password": "short",
+        }, headers=headers).status_code, 400)
+
+        # New driver can log in and open /driver/tracking, but not /admin.
+        self.login_as("morgan.driver@example.com", "Driver strong passphrase!")
+        self.assertEqual(self.client.get("/driver/tracking").status_code, 200)
+        self.assertEqual(self.client.get("/admin").status_code, 403)
+
+        # Assigning a route blocks deleting the driver; deactivating or deleting unassigned driver succeeds.
+        admin_csrf = self.login_as("admin@example.com", "Admin long passphrase!")
+        headers = {"X-CSRF-Token": admin_csrf}
+        hub = self.client.post("/api/admin/locations", json={
+            "type": "BART", "name": "Depot Hub", "address": "1 Depot St",
+            "latitude": 37.37, "longitude": -122.03,
+        }, headers=headers).json["location"]
+        shuttle = self.client.post("/api/admin/shuttles", json={
+            "name": "Shuttle D1", "capacity": 8, "latitude": 37.37, "longitude": -122.03,
+        }, headers=headers).json["shuttle"]
+        route = self.client.post("/api/admin/routes", json={
+            "name": "Driver Route", "shuttleId": shuttle["id"], "driverUserId": driver["id"],
+            "pickupLocationId": hub["id"], "departureTime": "07:00", "arrivalTime": "07:45",
+        }, headers=headers).json["route"]
+        self.assertEqual(self.client.delete(f"/api/admin/drivers/{driver['id']}", headers=headers).status_code, 409)
+
+        deactivated = self.client.patch(f"/api/admin/drivers/{driver['id']}", json={"isActive": False}, headers=headers)
+        self.assertEqual(deactivated.status_code, 200)
+        self.assertFalse(deactivated.json["driver"]["isActive"])
+
+        self.client.delete(f"/api/admin/routes/{route['id']}", headers=headers)
+        deleted = self.client.delete(f"/api/admin/drivers/{driver['id']}", headers=headers)
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(deleted.json, {"deleted": True})
+
+    def test_employee_can_update_own_profile_and_password(self):
+        csrf = self.login_as("eva@example.com", "Employee long passphrase!")
+        headers = {"X-CSRF-Token": csrf}
+
+        # Duplicate email owned by another account is rejected.
+        dup = self.client.patch("/api/employee/profile", json={"email": "driver@example.com"}, headers=headers)
+        self.assertEqual(dup.status_code, 409)
+
+        # Wrong currentPassword or too-short newPassword is rejected.
+        wrong_pw = self.client.patch("/api/employee/profile", json={
+            "currentPassword": "Wrong current passphrase",
+            "newPassword": "Brand new long passphrase!",
+        }, headers=headers)
+        self.assertEqual(wrong_pw.status_code, 403)
+
+        short_pw = self.client.patch("/api/employee/profile", json={
+            "currentPassword": "Employee long passphrase!",
+            "newPassword": "short",
+        }, headers=headers)
+        self.assertEqual(short_pw.status_code, 400)
+
+        # Updating name, email, and password succeeds and updates login credentials.
+        updated = self.client.patch("/api/employee/profile", json={
+            "name": "Eva Updated",
+            "email": "Eva.New@example.com",
+            "currentPassword": "Employee long passphrase!",
+            "newPassword": "Eva brand new passphrase!",
+        }, headers=headers)
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json["user"]["name"], "Eva Updated")
+        self.assertEqual(updated.json["user"]["email"], "eva.new@example.com")
+
+        # Can log in with the new credentials cleanly.
+        self.login_as("eva.new@example.com", "Eva brand new passphrase!")
+        self.assertEqual(self.client.get("/api/employee/profile").json["user"]["name"], "Eva Updated")

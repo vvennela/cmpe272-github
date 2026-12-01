@@ -59,11 +59,36 @@ def put_company():
     return {"company": admin_service.update_company(_json_body())}
 
 
-# List active driver accounts available for shuttle route assignment.
+# List all driver accounts along with active state and assigned routes.
 @admin_bp.get("/api/admin/drivers")
 @roles_required("ADMIN")
 def get_drivers():
     return {"drivers": admin_service.list_drivers()}
+
+
+# Create a new shuttle driver user account.
+@admin_bp.post("/api/admin/drivers")
+@roles_required("ADMIN")
+def post_driver():
+    _require_csrf()
+    return {"driver": admin_service.create_driver(_json_body())}, 201
+
+
+# Update a driver account's details or active status.
+@admin_bp.patch("/api/admin/drivers/<int:user_id>")
+@roles_required("ADMIN")
+def patch_driver(user_id):
+    _require_csrf()
+    return {"driver": admin_service.update_driver(user_id, _json_body())}
+
+
+# Permanently delete an unassigned driver account by user ID.
+@admin_bp.delete("/api/admin/drivers/<int:user_id>")
+@roles_required("ADMIN")
+def delete_driver(user_id):
+    _require_csrf()
+    admin_service.delete_driver(user_id)
+    return {"deleted": True}
 
 
 # List employee accounts matching an optional search query.

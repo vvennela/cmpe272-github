@@ -1,8 +1,20 @@
+from email_validator import EmailNotValidError, validate_email
 from sqlalchemy.orm import joinedload, selectinload
 
 from backend.database import db
 from backend.models.Employee import Employee
 from backend.models.User import User
+
+
+# Validate and normalize an ASCII email address to lowercase.
+def normalize_email(value):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 254:
+        raise ValueError("Enter a valid email address.")
+    try:
+        result = validate_email(value.strip(), check_deliverability=False, allow_smtputf8=False)
+        return result.ascii_email.lower()
+    except EmailNotValidError as error:
+        raise ValueError("Enter a valid email address.") from error
 
 
 # Return a user row by primary key, or None if not found.
@@ -26,6 +38,16 @@ def list_drivers(*, active_only=True):
     if active_only:
         stmt = stmt.where(User.is_active.is_(True))
     return db.session.execute(stmt.order_by(User.name, User.id)).scalars().all()
+
+
+# Fetch a single driver account with their assigned routes eager-loaded.
+def get_driver(user_id):
+    stmt = (
+        db.select(User)
+        .options(selectinload(User.driven_routes))
+        .where(User.id == user_id, User.role == "DRIVER")
+    )
+    return db.session.execute(stmt).scalar_one_or_none()
 
 
 # Load a user along with their employee profile, assigned pickup location, and shuttle route.
