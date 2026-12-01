@@ -48,9 +48,46 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
     def test_rbac_blocks_non_admins_from_admin_portal_and_apis(self):
         self.assertEqual(self.client.get("/admin").status_code, 302)
         self.assertEqual(self.client.get("/api/admin/monitoring").status_code, 401)
+        self.assertEqual(self.client.post("/api/admin/employees", json={}).status_code, 401)
         self.login_as("eva@example.com", "Employee long passphrase!")
         self.assertEqual(self.client.get("/admin").status_code, 403)
         self.assertEqual(self.client.get("/api/admin/monitoring").status_code, 403)
+        self.assertEqual(self.client.post("/api/admin/employees", json={}).status_code, 403)
+
+    def test_admin_can_create_employee_account(self):
+        csrf = self.login_as("admin@example.com", "Admin long passphrase!")
+        headers = {"X-CSRF-Token": csrf}
+        payload = {
+            "name": "Riley Sample",
+            "email": "Riley.Sample@example.com",
+            "address": "42 Example Street, San Jose, CA",
+            "latitude": 37.33,
+            "longitude": -121.89,
+            "password": "A secure example passphrase!",
+        }
+
+        created = self.client.post("/api/admin/employees", json=payload, headers=headers)
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json["employee"]["name"], "Riley Sample")
+        self.assertEqual(created.json["employee"]["email"], "riley.sample@example.com")
+        self.assertEqual(created.json["employee"]["role"], "EMPLOYEE")
+
+        with self.app.app_context():
+            user = db.session.execute(
+                db.select(User).where(User.email == "riley.sample@example.com")
+            ).scalar_one()
+            self.assertTrue(user.check_password(payload["password"]))
+            self.assertIsNotNone(user.employee)
+            self.assertEqual(float(user.latitude), 37.33)
+
+        duplicate = self.client.post("/api/admin/employees", json=payload, headers=headers)
+        self.assertEqual(duplicate.status_code, 409)
+        weak_password = self.client.post(
+            "/api/admin/employees",
+            json={**payload, "email": "another@example.com", "password": "short"},
+            headers=headers,
+        )
+        self.assertEqual(weak_password.status_code, 400)
 
     def test_admin_workflow_company_fleet_routes_monitoring_and_employee(self):
         csrf = self.login_as("admin@example.com", "Admin long passphrase!")

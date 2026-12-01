@@ -33,10 +33,22 @@
   </nav>
 
   <section class="admin-metrics" aria-label="Operations summary">
-    <article><span>Hubs</span><strong id="metric-hubs">—</strong><small>Active pickup locations</small></article>
-    <article><span>Shuttles</span><strong id="metric-shuttles">—</strong><small>Registered vehicles</small></article>
-    <article><span>Routes</span><strong id="metric-routes">—</strong><small>Configured schedules</small></article>
-    <article><span>Employees</span><strong id="metric-employees">—</strong><small>Account roster</small></article>
+    <a class="admin-metric" href="#location-heading">
+      <span class="metric-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M19 10.2c0 5-7 11-7 11s-7-6-7-11a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></svg></span>
+      <span class="metric-copy"><span class="metric-label">Hubs</span><strong id="metric-hubs">—</strong><small>Active pickup locations</small><span class="metric-action">View locations <span aria-hidden="true">→</span></span></span>
+    </a>
+    <a class="admin-metric" href="#shuttle-heading">
+      <span class="metric-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 12h16M8 7h.01M12 7h.01M16 7h.01M8 19v2m8-2v2"/><circle cx="8" cy="15.5" r="1"/><circle cx="16" cy="15.5" r="1"/></svg></span>
+      <span class="metric-copy"><span class="metric-label">Shuttles</span><strong id="metric-shuttles">—</strong><small>Registered vehicles</small><span class="metric-action">View fleet <span aria-hidden="true">→</span></span></span>
+    </a>
+    <a class="admin-metric" href="#route-heading">
+      <span class="metric-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a4 4 0 0 1 0 8h-4a4 4 0 0 0 0 8h5.5"/></svg></span>
+      <span class="metric-copy"><span class="metric-label">Routes</span><strong id="metric-routes">—</strong><small>Configured schedules</small><span class="metric-action">View routes <span aria-hidden="true">→</span></span></span>
+    </a>
+    <a class="admin-metric" href="#employee-heading">
+      <span class="metric-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0M16 5.5a3 3 0 0 1 0 5.8m1 3.2a5.5 5.5 0 0 1 3.5 5"/></svg></span>
+      <span class="metric-copy"><span class="metric-label">Employees</span><strong id="metric-employees">—</strong><small>Account roster</small><span class="metric-action">View employees <span aria-hidden="true">→</span></span></span>
+    </a>
   </section>
 
   <section class="panel admin-section" aria-labelledby="fleet-heading" id="fleet-planning">
@@ -197,6 +209,32 @@
       <form id="employee-search-form" novalidate class="inline-form">
         <input id="employee-search" type="search" placeholder="Search name, email, or address" aria-label="Search employees">
         <button type="submit" class="button secondary compact">Search</button>
+      </form>
+    </div>
+    <div class="employee-create-panel">
+      <div>
+        <h3>Create employee account</h3>
+        <p class="muted">Add an employee to the roster. The initial password must be at least 15 characters; share it securely.</p>
+      </div>
+      <form id="employee-create-form" class="employee-create-form">
+        <label for="employee-create-name">Full name
+          <input id="employee-create-name" name="name" type="text" autocomplete="name" maxlength="100" required>
+        </label>
+        <label for="employee-create-email">Email address
+          <input id="employee-create-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+        </label>
+        <label class="employee-create-wide" for="employee-create-address">Home address
+          <input id="employee-create-address" name="address" type="text" autocomplete="street-address" maxlength="500" required>
+        </label>
+        <div class="coordinate-fields employee-create-wide">
+          <div><label for="employee-create-lat">Latitude (optional)</label><input id="employee-create-lat" name="latitude" type="number" min="-90" max="90" step="any"></div>
+          <div><label for="employee-create-lng">Longitude (optional)</label><input id="employee-create-lng" name="longitude" type="number" min="-180" max="180" step="any"></div>
+        </div>
+        <label class="employee-create-wide" for="employee-create-password">Initial password
+          <input id="employee-create-password" name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required>
+        </label>
+        <p id="employee-create-status" class="field-error employee-create-wide" role="status" aria-live="polite"></p>
+        <button type="submit" class="button primary employee-create-wide">Create employee</button>
       </form>
     </div>
     <div id="employee-list" class="admin-list"></div>
