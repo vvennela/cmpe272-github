@@ -4,9 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>ShuttleScope · Administration Portal</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
-  <script defer src="{{ url_for('static', filename='vendor/leaflet.js') }}"></script>
   <script type="module" src="{{ url_for('static', filename='admin.js') }}"></script>
 </head>
 <body>
@@ -20,7 +18,7 @@
       <p class="subtitle">Configure company destination, fleet, drivers, pickup locations, routes, and employees.</p>
     </div>
     <div class="refresh-block">
-      <button id="admin-refresh" class="button secondary" type="button">↻ Refresh operations</button>
+      <button id="admin-refresh" disabled class="button secondary" type="button">↻ Refresh operations</button>
       <p id="admin-status" role="status" aria-live="polite">Loading operations…</p>
     </div>
   </section>
@@ -123,11 +121,11 @@
           <label for="location-search-query">Find address on map (optional, OpenStreetMap)</label>
           <div class="inline-form">
             <input id="location-search-query" type="search" placeholder="Search street, station, or city">
-            <button id="location-search-btn" type="button" class="button secondary compact">Find on map</button>
+            <button id="location-search-btn" disabled type="button" class="button secondary compact">Find on map</button>
           </div>
           <p id="location-search-status" class="small" role="status"></p>
           <p class="picker-instruction">Click the map to select the pickup location.</p>
-          <div id="location-picker-map" class="picker-map" role="region" aria-label="Interactive map to pick pickup location coordinates"></div>
+          <div id="location-picker-map" data-browser-key="{{ config.GOOGLE_MAPS_BROWSER_API_KEY }}" data-map-id="{{ config.GOOGLE_MAPS_MAP_ID }}" class="picker-map" role="region" aria-label="Interactive map to pick pickup location coordinates"></div>
           <p id="location-picker-coords" class="picker-coords" role="status">No coordinates selected yet.</p>
         </div>
         <div class="coordinate-fields">
@@ -180,7 +178,7 @@
   <section class="panel admin-section" aria-labelledby="employee-heading">
     <div class="section-heading">
       <div><p class="eyebrow">WORKFORCE</p><h2 id="employee-heading">Employees &amp; assignments</h2></div>
-      <form id="employee-search-form" class="inline-form">
+      <form id="employee-search-form" novalidate class="inline-form">
         <input id="employee-search" type="search" placeholder="Search name, email, or address" aria-label="Search employees">
         <button type="submit" class="button secondary compact">Search</button>
       </form>

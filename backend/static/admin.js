@@ -5,7 +5,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
   const $ = (id) => document.getElementById(id);
   const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
   const state = { locations: [], shuttles: [], drivers: [], routes: [], employees: [] };
-  const picker = { map: null, marker: null, existingLayer: null, initialized: false, centered: false };
+  const picker = { map: null, marker: null, existingMarkers: [], maps: null, company: null, initialized: false, centered: false };
 
   const el = (tag, textValue, className) => {
     const node = document.createElement(tag);
@@ -293,66 +293,92 @@ import { initFleetPlanner } from "./fleet_planner.js";
       $('location-form-status').textContent = '';
     }
     $('location-picker-coords').textContent = `Selected coordinates: ${latText}, ${lngText}`;
-    if (!picker.map || !window.L) return;
+    if (!picker.map) return;
+    const position = { lat: Number(lat), lng: Number(lng) };
     if (!picker.marker) {
-      picker.marker = L.marker([Number(lat), Number(lng)], { draggable: true }).addTo(picker.map);
-      picker.marker.on('dragend', () => {
-        const pos = picker.marker.getLatLng();
-        setPickerCoords(pos.lat, pos.lng, { pan: false, syncInputs: true });
+      picker.marker = new picker.maps.marker.AdvancedMarkerElement({ map: picker.map, position, gmpDraggable: true, title: 'Selected pickup location; drag to adjust' });
+      picker.marker.addListener('dragend', (event) => {
+        setPickerCoords(event.latLng.lat(), event.latLng.lng(), { pan: false, syncInputs: true });
       });
     } else {
-      picker.marker.setLatLng([Number(lat), Number(lng)]);
+      picker.marker.position = position;
     }
     if (pan) {
-      picker.map.setView([Number(lat), Number(lng)], Math.max(picker.map.getZoom(), 14), { animate: false });
+      picker.map.setCenter(position);
+      picker.map.setZoom(Math.max(picker.map.getZoom(), 14));
     }
   }
 
   function clearPickerSelection() {
-    if (picker.marker && picker.map) {
-      picker.map.removeLayer(picker.marker);
+    if (picker.marker) {
+      picker.maps.event.clearInstanceListeners(picker.marker);
+      picker.marker.map = null;
     }
     picker.marker = null;
     $('location-picker-coords').textContent = 'No coordinates selected yet.';
   }
 
   function renderPickerExistingLocations(company) {
-    if (!picker.map || !picker.existingLayer || !window.L) return;
-    picker.existingLayer.clearLayers();
-    state.locations.filter((loc) => loc.isActive).forEach((loc) => {
-      L.circleMarker([loc.latitude, loc.longitude], {
-        radius: 6,
-        color: '#086d68',
-        weight: 2,
-        fillColor: '#ffffff',
-        fillOpacity: 1,
-      }).bindTooltip(el('span', loc.name)).addTo(picker.existingLayer);
+    picker.company = company;
+    if (!picker.map) return;
+    picker.existingMarkers.forEach((marker) => { marker.map = null; });
+    picker.existingMarkers = state.locations.filter((loc) => loc.isActive).map((loc) => {
+      const marker = new picker.maps.marker.AdvancedMarkerElement({ map: picker.map, position: { lat: loc.latitude, lng: loc.longitude }, title: loc.name });
+      marker.append(el('span', '', 'map-stop-marker'));
+      return marker;
     });
     if (!picker.centered && !picker.marker) {
       if (company && typeof company.latitude === 'number' && typeof company.longitude === 'number') {
-        picker.map.setView([company.latitude, company.longitude], 11, { animate: false });
+        picker.map.setCenter({ lat: company.latitude, lng: company.longitude });
+        picker.map.setZoom(11);
       }
       picker.centered = true;
     }
   }
 
-  function initPickerMap() {
+  async function initPickerMap() {
     if (picker.initialized) return;
     picker.initialized = true;
-    if (!window.L || !$('location-picker-map')) {
-      $('location-search-status').textContent = 'Map tiles unavailable; enter latitude and longitude manually.';
-      return;
+    const container = $('location-picker-map');
+    if (!container) return;
+    try {
+      const key = container.dataset.browserKey;
+      if (!key) throw new Error('No map key');
+      if (!window.google?.maps?.marker) await new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        const timer = setTimeout(fail, 12000);
+        function fail() {
+          clearTimeout(timer);
+          delete window.shuttleScopeAdminMapReady;
+          script.remove();
+          reject(new Error('Map unavailable'));
+        }
+        window.shuttleScopeAdminMapReady = () => {
+          clearTimeout(timer);
+          delete window.shuttleScopeAdminMapReady;
+          resolve();
+        };
+        script.onerror = fail;
+        script.async = true;
+        script.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams({ key, loading: 'async', callback: 'shuttleScopeAdminMapReady', libraries: 'marker', v: 'quarterly' })}`;
+        document.head.append(script);
+      });
+      picker.maps = window.google.maps;
+      window.gm_authFailure = () => {
+        picker.map = null;
+        container.replaceChildren(el('p', 'Map unavailable. Enter coordinates manually.', 'map-placeholder'));
+        $('location-search-status').textContent = 'Google Maps access is unavailable; address search and manual coordinates still work.';
+      };
+      picker.map = new picker.maps.Map(container, { center: { lat: 37.37, lng: -121.95 }, zoom: 11, mapId: container.dataset.mapId || 'DEMO_MAP_ID', gestureHandling: 'cooperative', streetViewControl: false, mapTypeControl: false });
+      picker.map.addListener('click', (event) => {
+        if (event.latLng) setPickerCoords(event.latLng.lat(), event.latLng.lng(), { pan: false, syncInputs: true });
+      });
+      renderPickerExistingLocations(picker.company);
+      syncManualCoords();
+    } catch (_) {
+      container.replaceChildren(el('p', 'Map unavailable. Enter coordinates manually.', 'map-placeholder'));
+      $('location-search-status').textContent = 'Map unavailable; address search and manual coordinates still work.';
     }
-    picker.map = L.map('location-picker-map', { scrollWheelZoom: false }).setView([37.37, -121.95], 11);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(picker.map);
-    picker.existingLayer = L.layerGroup().addTo(picker.map);
-    picker.map.on('click', (event) => {
-      setPickerCoords(event.latlng.lat, event.latlng.lng, { pan: false, syncInputs: true });
-    });
-    setTimeout(() => picker.map?.invalidateSize(), 0);
   }
 
   function syncManualCoords() {
@@ -548,6 +574,8 @@ import { initFleetPlanner } from "./fleet_planner.js";
   });
 
   const fleetPlanner = initFleetPlanner({ api, el, onPublished: loadAll });
+  $('admin-refresh').disabled = false;
+  $('location-search-btn').disabled = false;
   initPickerMap();
   loadAll();
 })();

@@ -20,7 +20,7 @@ def create_app(config=None):
     app = Flask(__name__)
     app.config.from_mapping(
         SQLALCHEMY_DATABASE_URI=database_url(),
-        SECRET_KEY=os.getenv("SESSION_SECRET"), 
+        SECRET_KEY=os.getenv("SESSION_SECRET"),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true",
@@ -29,8 +29,9 @@ def create_app(config=None):
         RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
         GOOGLE_MAPS_API_KEY=os.getenv("GOOGLE_MAPS_API_KEY", ""),
         GOOGLE_MAPS_BROWSER_API_KEY=os.getenv("GOOGLE_MAPS_BROWSER_API_KEY", ""),
+        GOOGLE_MAPS_MAP_ID=os.getenv("GOOGLE_MAPS_MAP_ID", "DEMO_MAP_ID"),
     )
-    
+
     app.config.update(config or {})
     db.init_app(app)
     app.register_blueprint(maps_api)

@@ -1,6 +1,6 @@
 # ShuttleScope team checklist
 
-Status as of November 27, 2026. Checked items are implemented; live Google integration still needs the setup and verification below.
+Status as of November 30, 2026. Checked items are implemented; live Google integration still needs the setup and verification below.
 
 ## Employer fleet planning
 
@@ -22,7 +22,7 @@ To run the fleet acceptance suite, install `backend/requirements.txt` and Python
 - [x] Nearest-hub lookup using browser location or manual coordinates.
 - [x] Directions form with a starting address and Walk, Bike, Transit and Drive modes.
 - [x] Directions travel time, distance, instructions, warnings and Google Maps navigation link.
-- [x] Optional embedded Google route map with a separate browser key.
+- [x] One Google dashboard map for the network, lookup locations, directions and commute previews, plus a Google admin location picker; separate restricted browser key.
 - [x] Directions validation, loading, empty-route, error and retry states; stale requests cancelled on input/hub changes.
 - [x] Automated checks for maps, directions, and the user model (Google requests mocked).
 - [x] User model with employee-role default and salted password hashing/verification.
@@ -42,13 +42,13 @@ To run the fleet acceptance suite, install `backend/requirements.txt` and Python
 
 ## Setup and verification still needed
 
-- [ ] Each teammate: apply `002_user_email.sql`, set private `SESSION_SECRET` in ignored `.env.local`, then rebuild/recreate the API.
+- [ ] Each teammate: apply migrations `002_user_email.sql` and `003_core_enhancements.sql`, set private `SESSION_SECRET` in ignored `.env.local`, then rebuild/recreate the API.
 - [ ] Before public deployment: HTTPS/secure cookies and shared rate-limit storage.
 
-- [ ] Configure the server Google Routes key in ignored `.env.local`.
-- [ ] Configure a separate browser-restricted Maps JavaScript key for the embedded route map.
-- [ ] Verify real directions, times, instructions and map rendering with Google enabled. No live Google success response has been verified yet.
-- [ ] Extend browser checks to successful live routes. Form validation, missing-key recovery, keyboard mode selection, hub switching and responsive layouts have been checked.
+- [x] Server Routes/Places key configured and address/directions requests verified on Pradeep’s Mac.
+- [x] Separate browser-restricted Maps JavaScript key configured on Pradeep’s Mac.
+- [x] Real address lookup, directions, times, instructions and Google map rendering verified with Google enabled.
+- [ ] Each teammate: configure local Google keys (or project-approved development keys) and appropriate IP/referrer restrictions.
 - [ ] Update Jenkins to run application tests; its current job checks the README and archives source.
 - [ ] Provide public deployment, provider-required terms/privacy pages, and production configuration if deploying publicly.
 
@@ -57,6 +57,7 @@ To run the fleet acceptance suite, install `backend/requirements.txt` and Python
 - [ ] Email verification, password reset and revocable server-side sessions for account recovery/all-device logout.
 - [ ] Admin UI/endpoint to promote or provision admin accounts (initial admin still provisioned in DB).
 - [ ] Live GTFS/BART schedule verification with a configured `BART_API_KEY` and `GOOGLE_MAPS_API_KEY`.
-- [ ] Browser UI tests for the new admin and commute planner panels (`npm ci` + `npm run test:ui`).
+- [x] Mocked UI regression tests for the Google admin location picker and employee commute map preview; broader portal workflows still need browser verification.
+- [ ] Migrate the teammate’s optional legacy address autocomplete to Places Autocomplete (New) before enabling it for new Google projects. Typed addresses and server-side lookup work now.
 
 Available seats currently means shuttle capacity minus assigned employees. It is not a reservation guarantee. Schedule times do not yet define operating dates or a service calendar.

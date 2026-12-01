@@ -1,0 +1,57 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {JSDOM}=require('jsdom');
+const root=path.resolve(__dirname,'..');
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+async function setup(t,withMap=true){
+  const dom=new JSDOM(fs.readFileSync(path.join(root,'backend/templates/admin.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
+  t.after(()=>dom.window.close());
+  const w=dom.window,$=id=>w.document.getElementById(id);
+  $('location-picker-map').dataset.browserKey=withMap?'test-key':'';
+  const maps=[],markers=[],calls=[];
+  w.google={maps:{
+    Map:class {constructor(){this.listeners={};this.zoom=11;maps.push(this);} addListener(name,fn){this.listeners[name]=fn;} setCenter(p){this.center=p;} setZoom(z){this.zoom=z;} getZoom(){return this.zoom;}},
+    marker:{AdvancedMarkerElement:class {constructor(options){Object.assign(this,options);this.listeners={};markers.push(this);} append(node){this.node=node;} addListener(name,fn){this.listeners[name]=fn;}}},
+    event:{clearInstanceListeners(){}}
+  }};
+  w.fetch=async(url,options)=>{
+    calls.push({url,options});
+    const data=url.endsWith('/monitoring')?{company:{name:'Office',latitude:37.3,longitude:-122},routes:[],shuttles:[]}
+      :url.endsWith('/locations')?{locations:[{id:1,name:'Hub',address:'Hub road',isActive:true,latitude:37.4,longitude:-122,type:'BUS_STOP'}]}
+      :url.endsWith('/drivers')?{drivers:[]}:{employees:[]};
+    return {ok:true,json:async()=>data};
+  };
+  const planner=fs.readFileSync(path.join(root,'backend/static/fleet_planner.js'),'utf8').replace('export function initFleetPlanner','function initFleetPlanner');
+  const admin=fs.readFileSync(path.join(root,'backend/static/admin.js'),'utf8').replace(/^import .*;$/m,'');
+  w.eval(planner+'\n'+admin);
+  await tick();await tick();
+  return {w,$,maps,markers,calls};
+}
+test('admin Google picker synchronizes map clicks, dragging and manual coordinates',async(t)=>{
+  const {w,$,maps,markers}=await setup(t);
+  assert.equal(maps.length,1);
+  assert.equal($('admin-status').textContent,'Operations loaded.');
+  maps[0].listeners.click({latLng:{lat:()=>37.37,lng:()=>-121.9}});
+  assert.equal($('location-lat').value,'37.370000');
+  const selected=markers.find(m=>m.gmpDraggable);
+  assert.ok(selected);
+  selected.listeners.dragend({latLng:{lat:()=>37.38,lng:()=>-121.91}});
+  assert.equal($('location-lng').value,'-121.910000');
+  $('location-lat').value='37.39';
+  $('location-lat').dispatchEvent(new w.Event('input'));
+  assert.equal(selected.position.lat,37.39);
+  $('location-lat').value='';$('location-lng').value='';
+  $('location-lat').dispatchEvent(new w.Event('input'));
+  assert.equal(selected.map,null);
+});
+test('admin operations and manual coordinates remain available without a map key',async(t)=>{
+  const {w,$,maps}=await setup(t,false);
+  assert.equal(maps.length,0);
+  assert.match($('location-search-status').textContent,/manual coordinates still work/);
+  assert.equal($('admin-status').textContent,'Operations loaded.');
+  $('location-lat').value='37.37';$('location-lng').value='-121.9';
+  $('location-lat').dispatchEvent(new w.Event('input'));
+  assert.match($('location-picker-coords').textContent,/37.370000/);
+});

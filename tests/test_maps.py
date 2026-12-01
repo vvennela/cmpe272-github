@@ -152,9 +152,11 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Your commute, connected.", response.data)
         self.assertIn(b'novalidate', response.data)
-        for path in ("/static/dashboard.js", "/static/dashboard.css", "/static/vendor/leaflet.js", "/static/vendor/leaflet.css"):
+        for path in ("/static/dashboard.js", "/static/dashboard.css"):
             with self.client.get(path) as asset:
                 self.assertEqual(asset.status_code, 200)
+        self.assertNotIn(b"leaflet", response.data.lower())
+        self.assertNotIn(b'id="directions-map"', response.data)
         self.https.assert_not_called()
 
     def test_network_capacity_and_ordered_stops(self):

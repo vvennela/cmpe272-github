@@ -71,6 +71,9 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
 
 
 def geocode_address(address):
+    if not isinstance(address, str) or not address.strip():
+        raise ValueError("Address must be a non-empty string.")
+    address = address.strip()
     body = {"textQuery": address, "maxResultCount": 1}
     fields = "places.location,places.formattedAddress"
     places = google_post("places.googleapis.com", "/v1/places:searchText", body, fields, "places")
@@ -104,23 +107,3 @@ def nearby_places(center, category):
     if category == "parking":
         fields += ",places.parkingOptions"
     return google_post("places.googleapis.com", "/v1/places:searchNearby", body, fields, "places")
-
-
-def geocode_address(address):
-    """Resolve a street address to {lat, lng, formattedAddress} via Places Text Search."""
-    if not isinstance(address, str) or not address.strip():
-        raise ValueError("Address must be a non-empty string.")
-    body = {"textQuery": address.strip(), "pageSize": 1, "languageCode": "en"}
-    fields = "places.location,places.formattedAddress"
-    places = google_post("places.googleapis.com", "/v1/places:searchText", body, fields, "places")
-    if not places:
-        return None
-    loc = places[0].get("location") or {}
-    lat, lng = loc.get("latitude"), loc.get("longitude")
-    if type(lat) not in (int, float) or type(lng) not in (int, float):
-        return None
-    return {
-        "lat": round(float(lat), 7),
-        "lng": round(float(lng), 7),
-        "formattedAddress": places[0].get("formattedAddress", address.strip()),
-    }

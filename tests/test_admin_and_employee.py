@@ -14,6 +14,7 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
             "SECRET_KEY": "admin-emp-test-secret",
             "SQLALCHEMY_DATABASE_URI": "sqlite://",
             "RATELIMIT_ENABLED": False,
+            "GOOGLE_MAPS_BROWSER_API_KEY": "",
         })
         self.client = self.app.test_client()
         with self.app.app_context():
@@ -111,11 +112,11 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
         csrf = self.login_as("admin@example.com", "Admin long passphrase!")
         headers = {"X-CSRF-Token": csrf}
 
-        # Admin page renders vendored Leaflet picker assets and instructions.
+        # Admin page renders the Google picker and keeps manual coordinate entry.
         admin_page = self.client.get("/admin")
         self.assertEqual(admin_page.status_code, 200)
-        self.assertIn(b"vendor/leaflet.js", admin_page.data)
-        self.assertIn(b"vendor/leaflet.css", admin_page.data)
+        self.assertNotIn(b"leaflet", admin_page.data.lower())
+        self.assertIn(b"data-browser-key=", admin_page.data)
         self.assertIn(b'id="location-picker-map"', admin_page.data)
         self.assertIn(b"Click the map to select the pickup location.", admin_page.data)
 
