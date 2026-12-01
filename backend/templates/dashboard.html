@@ -27,7 +27,7 @@
       <details class="coordinate-details"><summary>Use address or coordinates instead</summary>
         <form id="street-address" novalidate>
           <label for="nearest-address">Street address</label>
-          <input id="nearest-address" name="address" type="text" autocomplete="street-address" maxlength="500" placeholder="e.g. 1 Washington Square, San Jose" aria-describedby="coordinate-error">
+          <input id="nearest-address" name="address" type="text" autocomplete="street-address" maxlength="500" placeholder="e.g. 1 Washington Square, San Jose" aria-autocomplete="list" aria-describedby="coordinate-error">
           <button class="button secondary" id="find-address" type="submit">Find nearest hub by address</button>
         </form>
         <div class="location-divider"><span>or enter coordinates</span></div>
@@ -58,7 +58,7 @@
       <p id="directions-destination" class="muted">Choose a pickup hub above.</p>
       <form id="directions-form" novalidate>
         <label for="directions-origin">Starting address</label>
-        <input id="directions-origin" name="origin" type="text" autocomplete="off" maxlength="500" placeholder="e.g. 1 Washington Square, San Jose" aria-describedby="directions-privacy directions-error">
+        <input id="directions-origin" name="origin" type="text" autocomplete="off" maxlength="500" placeholder="e.g. 1 Washington Square, San Jose" aria-autocomplete="list" aria-describedby="directions-privacy directions-error">
         <p id="directions-privacy" class="directions-help">Your starting address is sent to Google Maps to calculate directions.</p>
         <fieldset class="travel-modes">
           <legend>How are you getting there?</legend>

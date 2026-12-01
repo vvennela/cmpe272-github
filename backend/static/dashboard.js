@@ -342,7 +342,7 @@
       };
       script.async = true;
       script.onerror = fail;
-      const params = new URLSearchParams({ key, loading: 'async', callback: 'shuttleScopeGoogleReady', libraries: 'geometry', v: 'quarterly', language: 'en', region: 'US' });
+      const params = new URLSearchParams({ key, loading: 'async', callback: 'shuttleScopeGoogleReady', libraries: 'geometry,places', v: 'quarterly', language: 'en', region: 'US' });
       script.src = `https://maps.googleapis.com/maps/api/js?${params}`;
       document.head.append(script);
     });
@@ -463,10 +463,31 @@
   });
   document.querySelectorAll('input[name="travelMode"]').forEach((input) => input.addEventListener('change', () => clearDirections('Travel mode changed. Get directions to update your trip.')));
 
+  async function initAddressAutocomplete() {
+    const key = document.querySelector('.directions-panel').dataset.browserKey;
+    if (!key) return;
+    try {
+      const maps = await loadGoogleMap();
+      if (!maps.places?.Autocomplete) return;
+      for (const id of ['nearest-address', 'directions-origin']) {
+        const input = $(id);
+        if (!input) continue;
+        new maps.places.Autocomplete(input, {
+          types: ['address'],
+          componentRestrictions: { country: 'us' },
+          fields: ['formatted_address', 'geometry'],
+        });
+      }
+    } catch (_) {
+      // Native address entry and server geocoding remain available.
+    }
+  }
+
   window.addEventListener('offline', () => setStatus('You are offline. Showing any previously loaded network. Reconnect and refresh to update.', true));
   $('refresh').disabled = false;
   $('locate').disabled = false;
   $('fit-map').disabled = false;
   initMap();
   loadNetwork();
+  initAddressAutocomplete();
 })();
