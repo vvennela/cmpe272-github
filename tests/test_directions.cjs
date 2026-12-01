@@ -296,3 +296,18 @@ test('a late ETA for a previous GPS fix cannot overwrite a newer arrival', async
   await tick();
   assert.equal($('shuttle-tracking').querySelector('.tracking-eta time').dateTime, '2026-11-30T16:08:00Z');
 });
+
+test('welcome split-flap board, schematic nodes, and ticker reflect live network state', async t => {
+  const { $, w } = await setup(t);
+  assert.equal($('hero-hub-stat').textContent, '2');
+  assert.equal($('hero-route-stat').textContent, '1');
+  assert.equal($('flap-board').dataset.current, 'SUNNYVALE');
+  assert.match($('ticker-primary').textContent, /SUNNYVALE/);
+  assert.match($('ticker-primary').textContent, /BERRYESSA/);
+
+  const berryessaNode = w.document.querySelector('.svg-station[data-station*="Berryessa"]');
+  assert.ok(berryessaNode);
+  berryessaNode.dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal($('flap-board').dataset.current, 'BERRYESSA');
+  assert.match($('diagram-readout').textContent, /Berryessa/);
+});

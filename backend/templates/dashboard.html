@@ -11,9 +11,152 @@
 <body>
 <a class="skip" href="#main">Skip to dashboard</a>
 {% include '_header.html' %}
+<div class="scroll-rail" aria-hidden="true"><span id="scroll-progress"></span></div>
 <main id="main">
-  <section class="intro" aria-labelledby="page-title">
-    <div><h1 id="page-title">Your commute, connected.</h1><p class="subtitle">Find your pickup hub. See your shuttle. Plan the way ahead.</p></div>
+  <section class="welcome-stage" aria-labelledby="page-title">
+    <div class="welcome-copy">
+      <div class="flap-strip" aria-label="Live terminal status">
+        <div class="flap-group" id="flap-board" data-flap-text="BAY AREA SHUTTLE"></div>
+        <span class="flap-clock" id="live-pacific-clock">--:--:-- PT</span>
+      </div>
+      <h1 id="page-title">Welcome to ShuttleScope</h1>
+      <p class="subtitle">Your commute, connected. Real-time South Bay &amp; East Bay shuttle coordination—track active vehicles, compare BART &amp; bus connections, and check hub parking.</p>
+      <div class="welcome-actions">
+        <a href="#workspace" class="button primary">Explore live network ↓</a>
+        <a href="#directions-heading" class="button secondary">Directions to hub</a>
+      </div>
+      <dl class="welcome-telemetry" aria-label="Network snapshot">
+        <div><dt>Active hubs</dt><dd id="hero-hub-stat">—</dd></div>
+        <div><dt>Scheduled routes</dt><dd id="hero-route-stat">—</dd></div>
+        <div><dt>Tracking feed</dt><dd id="hero-live-stat"><span class="live-dot" aria-hidden="true"></span>Syncing</dd></div>
+      </dl>
+    </div>
+    <div class="welcome-diagram" aria-label="Interactive Bay Area shuttle corridor schematic">
+      <div class="diagram-bar">
+        <span class="diagram-title">CORRIDOR SCHEMATIC · US-101 / I-880 / BART</span>
+        <span class="diagram-badge"><span class="live-dot" aria-hidden="true"></span> ACTIVE LOOP</span>
+      </div>
+      <svg class="corridor-svg" viewBox="0 0 640 330" role="img" aria-label="Animated schematic map showing East Bay BART, Peninsula transit, and Company Shuttle routes converging at the San Jose campus">
+        <defs>
+          <pattern id="grid-pattern" width="32" height="32" patternUnits="userSpaceOnUse">
+            <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(255,255,255,0.045)" stroke-width="1"/>
+          </pattern>
+        </defs>
+        <rect width="640" height="330" fill="url(#grid-pattern)"/>
+
+        <!-- Corridor track paths -->
+        <path id="track-bart" class="svg-track track-bart" d="M 52 54 L 220 54 L 288 118 L 418 118 L 486 184 L 566 184" fill="none"/>
+        <path id="track-peninsula" class="svg-track track-peninsula" d="M 54 226 L 178 226 L 266 178 L 386 178 L 486 184 L 566 184" fill="none"/>
+        <path id="track-shuttle" class="svg-track track-shuttle" d="M 178 226 L 266 268 L 424 268 L 566 184" fill="none"/>
+
+        <!-- Animated shuttle pulses traveling along SVG tracks -->
+        <circle r="5" class="svg-pulse pulse-amber">
+          <animateMotion dur="7.5s" repeatCount="indefinite" path="M 52 54 L 220 54 L 288 118 L 418 118 L 486 184 L 566 184"/>
+        </circle>
+        <circle r="5" class="svg-pulse pulse-teal">
+          <animateMotion dur="6.2s" repeatCount="indefinite" path="M 54 226 L 178 226 L 266 178 L 386 178 L 486 184 L 566 184"/>
+        </circle>
+        <circle r="4.5" class="svg-pulse pulse-ivory">
+          <animateMotion dur="5.4s" repeatCount="indefinite" begin="1.1s" path="M 178 226 L 266 268 L 424 268 L 566 184"/>
+        </circle>
+
+        <!-- Interactive station nodes -->
+        <g class="svg-station" tabindex="0" data-station="Antioch / East Bay BART" data-detail="Yellow Line rail feed · First-mile BART transfer">
+          <circle cx="52" cy="54" r="6"/>
+          <text x="52" y="36" text-anchor="start">ANTIOCH BART</text>
+        </g>
+        <g class="svg-station" tabindex="0" data-station="Fremont / Warm Springs" data-detail="Orange &amp; Green Line corridor · I-880 south">
+          <circle cx="220" cy="54" r="6"/>
+          <text x="220" y="36" text-anchor="middle">FREMONT</text>
+        </g>
+        <g class="svg-station" tabindex="0" data-station="Berryessa / North San José" data-detail="BART Hub · $3/day garage · BikeLink eLockers">
+          <circle cx="418" cy="118" r="7.5"/>
+          <text x="418" y="99" text-anchor="middle">BERRYESSA BART</text>
+        </g>
+        <g class="svg-station" tabindex="0" data-station="Mountain View" data-detail="Caltrain &amp; VTA connection · Peninsula corridor">
+          <circle cx="54" cy="226" r="6"/>
+          <text x="54" y="251" text-anchor="start">MTN VIEW</text>
+        </g>
+        <g class="svg-station is-primary" tabindex="0" data-station="Sunnyvale Transit Center" data-detail="Primary Hub · 07:30 AM departure · $5.50/day lot">
+          <circle cx="178" cy="226" r="8"/>
+          <text x="178" y="252" text-anchor="middle">SUNNYVALE</text>
+        </g>
+        <g class="svg-station" tabindex="0" data-station="Lawrence Station" data-detail="Intermediate shuttle stop · US-101 corridor">
+          <circle cx="266" cy="178" r="6"/>
+          <text x="266" y="160" text-anchor="middle">LAWRENCE</text>
+        </g>
+        <g class="svg-station" tabindex="0" data-station="Santa Clara Station" data-detail="Intermediate shuttle stop · Caltrain transfer">
+          <circle cx="386" cy="178" r="6"/>
+          <text x="386" y="160" text-anchor="middle">SANTA CLARA</text>
+        </g>
+        <g class="svg-station" tabindex="0" data-station="South Bay Express Loop" data-detail="Direct express shuttle bypass · Peak morning headway">
+          <circle cx="345" cy="268" r="5.5"/>
+          <text x="345" y="293" text-anchor="middle">EXPRESS BYPASS</text>
+        </g>
+        <g class="svg-station is-destination" tabindex="0" data-station="San José Campus HQ" data-detail="Final work destination · 4th St &amp; San Fernando St">
+          <rect x="557" y="175" width="18" height="18" rx="3"/>
+          <text x="566" y="163" text-anchor="end">SAN JOSÉ HQ</text>
+        </g>
+      </svg>
+      <div class="diagram-footer">
+        <div class="diagram-readout" id="diagram-readout">
+          <strong>Sunnyvale Transit Center</strong>
+          <span>Primary Hub · Hover or tap any station node to inspect corridor details</span>
+        </div>
+        <div class="diagram-keys">
+          <span><i class="key-line key-bart"></i>BART</span>
+          <span><i class="key-line key-shuttle"></i>Shuttle</span>
+          <span><i class="key-line key-express"></i>Express</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="corridor-ticker" aria-label="Live corridor highlights">
+    <div class="ticker-row">
+      <div class="ticker-track" id="ticker-primary">
+        <span class="ticker-group">
+          <span><b>SUNNYVALE TRANSIT CENTER</b> · CALTRAIN / VTA</span>
+          <span><b>BERRYESSA BART</b> · ORANGE &amp; GREEN LINES</span>
+          <span><b>LAWRENCE STATION</b> · SHUTTLE STOP 01</span>
+          <span><b>SANTA CLARA STATION</b> · SHUTTLE STOP 02</span>
+          <span><b>SAN JOSÉ CAMPUS</b> · WORK DESTINATION</span>
+          <span><b>PACIFIC TIME</b> · SCHEDULED HEADWAYS</span>
+        </span>
+        <span class="ticker-group" aria-hidden="true">
+          <span><b>SUNNYVALE TRANSIT CENTER</b> · CALTRAIN / VTA</span>
+          <span><b>BERRYESSA BART</b> · ORANGE &amp; GREEN LINES</span>
+          <span><b>LAWRENCE STATION</b> · SHUTTLE STOP 01</span>
+          <span><b>SANTA CLARA STATION</b> · SHUTTLE STOP 02</span>
+          <span><b>SAN JOSÉ CAMPUS</b> · WORK DESTINATION</span>
+          <span><b>PACIFIC TIME</b> · SCHEDULED HEADWAYS</span>
+        </span>
+      </div>
+    </div>
+    <div class="ticker-row ticker-row-dark">
+      <div class="ticker-track ticker-reverse">
+        <span class="ticker-group">
+          <span>WALK · BIKE · VTA BUS · BART · COMPANY SHUTTLE</span>
+          <span>LIVE GPS POLLING · 10S REFRESH</span>
+          <span>PARK &amp; RIDE · BIKELINK LOCKERS</span>
+          <span>DOOR-TO-DESK MULTIMODAL PLANNER</span>
+          <span>WALK · BIKE · VTA BUS · BART · COMPANY SHUTTLE</span>
+          <span>LIVE GPS POLLING · 10S REFRESH</span>
+        </span>
+        <span class="ticker-group" aria-hidden="true">
+          <span>WALK · BIKE · VTA BUS · BART · COMPANY SHUTTLE</span>
+          <span>LIVE GPS POLLING · 10S REFRESH</span>
+          <span>PARK &amp; RIDE · BIKELINK LOCKERS</span>
+          <span>DOOR-TO-DESK MULTIMODAL PLANNER</span>
+          <span>WALK · BIKE · VTA BUS · BART · COMPANY SHUTTLE</span>
+          <span>LIVE GPS POLLING · 10S REFRESH</span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section class="intro" aria-label="Network controls">
+    <div><h2 class="intro-heading">Live Network &amp; Schedules</h2><p class="subtitle">Select a pickup hub below to inspect departures, live vehicle positions, and directions.</p></div>
     <div class="refresh-block"><button id="refresh" disabled class="button secondary" type="button"><span aria-hidden="true">↻</span> Refresh network</button><p id="updated">Waiting for network</p></div>
   </section>
   <div id="network-status" class="network-status" role="status" aria-live="polite">Loading shuttle network…</div>
@@ -36,7 +179,6 @@
         </form>
       </details>
       <div id="hub-list" class="hub-list"><p class="empty">Loading pickup hubs…</p></div>
-      <div class="hub-footnote"><span class="tiny-route" aria-hidden="true">●<br>│<br>○</span><p>One network.<br><strong>A simpler connection.</strong></p></div>
     </aside>
     <section class="map-panel panel" aria-labelledby="map-heading">
       <div class="map-heading"><div><h2 id="map-heading" tabindex="-1">Your shuttle network</h2></div><div class="map-actions"><button type="button" id="retry-map" class="button secondary compact" hidden disabled>Retry map</button><button type="button" id="fit-map" disabled class="button secondary compact">View all</button></div></div>

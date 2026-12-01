@@ -419,6 +419,7 @@
       await Promise.all([readPositions(), refreshArrivalAlert()]);
       updateShuttleMarkers();
       updateTrackingRows();
+      updateHeroLiveStat();
     } finally {
       tracking.pollPending = false;
     }
@@ -441,10 +442,9 @@
     updateNearbyHub(state.hubs.find((hub) => hub.id === id));
     renderMap();
     if (index >= 0) $('hub-list').children[index]?.focus({ preventScroll: true });
-    if (announce) {
-      const hub = state.hubs.find((item) => item.id === id);
-      if (hub) setStatus(`Showing schedules for ${hub.name}.`);
-    }
+    const hub = state.hubs.find((item) => item.id === id);
+    if (hub) setFlapText(hub.name);
+    if (announce && hub) setStatus(`Showing schedules for ${hub.name}.`);
   }
   async function loadNetwork() {
     if (state.loading) return;
@@ -461,6 +461,7 @@
       nearby.cache.clear();
       selectHub(state.selected, false);
       fitMap();
+      updateWelcomeStage();
       $('updated').textContent = `Loaded ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short' }).format(new Date())}`;
       setStatus(tracking.feedFailed ? 'Schedules loaded. Shuttle positions are unavailable; refresh to try again.' : `${state.hubs.length} pickup hubs · ${state.routes.length} shuttle ${state.routes.length === 1 ? 'route' : 'routes'}`);
     } catch (error) {
@@ -939,6 +940,133 @@
     if (nearby.hub) void loadNearby(nearby.hub, nearby.category, { force: true });
   });
 
+  // Kinetic welcome stage: Solari split-flap board, live Pacific clock, SVG station inspector, marquee & scroll rail.
+  function setFlapText(phrase) {
+    const board = $('flap-board');
+    if (!board) return;
+    const clean = (phrase || 'BAY AREA SHUTTLE').toUpperCase().replace(/[^A-Z0-9 ./-]/g, ' ').trim().slice(0, 20);
+    if (board.dataset.current === clean) return;
+    board.dataset.current = clean;
+    board.replaceChildren();
+    Array.from(clean).forEach((ch, idx) => {
+      const tile = text('span', ch === ' ' ? '' : ch, ch === ' ' ? 'flap-tile is-space' : 'flap-tile is-flipping');
+      tile.style.animationDelay = `${Math.min(idx * 24, 360)}ms`;
+      board.append(tile);
+    });
+  }
+
+  const pacificClock = new Intl.DateTimeFormat('en-US', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    timeZone: 'America/Los_Angeles', timeZoneName: 'short',
+  });
+  function updateClock() {
+    const el = $('live-pacific-clock');
+    if (el) el.textContent = pacificClock.format(new Date());
+  }
+
+  function updateHeroLiveStat() {
+    const el = $('hero-live-stat');
+    if (!el) return;
+    const liveCount = state.shuttles.filter((s) => s.status === 'live').length;
+    el.replaceChildren();
+    const dot = text('span', '', 'live-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    el.append(dot, tracking.feedFailed ? 'Offline' : liveCount ? `${liveCount} live` : 'Standby');
+  }
+
+  function updateWelcomeStage() {
+    const hubStat = $('hero-hub-stat');
+    const routeStat = $('hero-route-stat');
+    if (hubStat) hubStat.textContent = String(state.hubs.length);
+    if (routeStat) routeStat.textContent = String(state.routes.length);
+    updateHeroLiveStat();
+
+    const ticker = $('ticker-primary');
+    if (ticker && state.hubs.length) {
+      const buildGroup = (hidden) => {
+        const group = text('span', '', 'ticker-group');
+        if (hidden) group.setAttribute('aria-hidden', 'true');
+        state.hubs.forEach((hub) => {
+          const routes = routesAtHub(hub.id);
+          const item = document.createElement('span');
+          const b = text('b', hub.name.toUpperCase());
+          const summary = routes.length
+            ? ` · NEXT ${time(routes[0].departure)} · ${Math.max(0, routes[0].capacity - routes[0].riders)} SEATS`
+            : ` · ${hub.type.replace('_', ' ')}`;
+          item.append(b, summary);
+          group.append(item);
+        });
+        if (state.hubs.length < 3) {
+          const item = document.createElement('span');
+          item.append(text('b', 'PACIFIC TIME'), ' · LIVE NETWORK DISPATCH');
+          group.append(item);
+        }
+        return group;
+      };
+      ticker.replaceChildren(buildGroup(false), buildGroup(true));
+    }
+  }
+
+  const readout = $('diagram-readout');
+  const stations = document.querySelectorAll('.svg-station');
+  function inspectStation(node) {
+    if (!readout || !node) return;
+    stations.forEach((item) => item.classList.remove('is-active'));
+    node.classList.add('is-active');
+    readout.replaceChildren(
+      text('strong', node.dataset.station || 'ShuttleScope Corridor'),
+      text('span', node.dataset.detail || ''),
+    );
+  }
+  stations.forEach((node) => {
+    node.addEventListener('mouseenter', () => inspectStation(node));
+    node.addEventListener('focus', () => inspectStation(node));
+    node.addEventListener('click', () => {
+      inspectStation(node);
+      const label = (node.dataset.station || '').toLowerCase();
+      const match = state.hubs.find((hub) => {
+        const name = hub.name.toLowerCase();
+        return name.includes(label.split(' ')[0]) || label.includes(name.split(' ')[0]);
+      });
+      if (match) selectHub(match.id);
+    });
+  });
+
+  const scrollBar = $('scroll-progress');
+  function updateScrollProgress() {
+    if (!scrollBar) return;
+    const doc = document.documentElement;
+    const max = Math.max(1, doc.scrollHeight - window.innerHeight);
+    const pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
+    scrollBar.style.width = `${pct.toFixed(1)}%`;
+  }
+  window.addEventListener('scroll', updateScrollProgress, { passive: true });
+  updateScrollProgress();
+
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!reducedMotion && typeof IntersectionObserver === 'function') {
+    const targets = ['#workspace', '#nearby-panel', '.directions-panel', '#commute-panel']
+      .map((sel) => document.querySelector(sel))
+      .filter(Boolean);
+    document.documentElement.classList.add('has-reveal');
+    targets.forEach((el) => el.classList.add('reveal-pending', 'reveal-ready'));
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('reveal-visible');
+        entry.target.classList.remove('reveal-pending');
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.06, rootMargin: '0px 0px -24px 0px' });
+    targets.forEach((el) => observer.observe(el));
+  }
+
+  setFlapText('BAY AREA SHUTTLE');
+  updateClock();
+  if (!/jsdom/i.test(navigator.userAgent)) {
+    window.setInterval(updateClock, 1000);
+  }
+
   window.addEventListener('offline', () => setStatus('You are offline. Showing any previously loaded network. Reconnect and refresh to update.', true));
   $('refresh').disabled = false;
   $('locate').disabled = false;
@@ -1019,7 +1147,7 @@
         if (it.warnings?.length) {
           it.warnings.forEach((w) => card.append(text('p', w, 'muted')));
         }
-        const legsList = text('ol', '', 'stops');
+        const legsList = text('ol', '', 'commute-legs');
         it.legs.forEach((leg) => {
           const provider = {
             bart_api: 'BART timetable', google_transit_schedule: 'Google transit timetable',

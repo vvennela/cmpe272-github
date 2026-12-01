@@ -27,6 +27,20 @@ def google_post(host, path, body, fields, result_key):
         })
         response = connection.getresponse()
         if response.status in (401, 403, 429):
+            reason = None
+            try:
+                payload = json.loads(response.read())
+                err = payload.get("error") if isinstance(payload, dict) else None
+                if isinstance(err, dict):
+                    reason = err.get("message") or err.get("status")
+            except (ValueError, TypeError, AttributeError):
+                reason = None
+            current_app.logger.warning(
+                "Google Maps %s on %s%s",
+                response.status,
+                path,
+                f": {reason}" if reason else "",
+            )
             raise ServiceUnavailable("Google Maps access or quota is unavailable.")
         if response.status >= 500:
             raise ServiceUnavailable("Google Maps is temporarily unavailable.")
