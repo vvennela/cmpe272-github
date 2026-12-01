@@ -105,3 +105,24 @@ test('admin can cancel or confirm permanent employee deletion',async(t)=>{
   assert.equal($('employee-list').querySelectorAll('.admin-card').length,0);
   assert.match($('employee-list').textContent,/No matching employees found/);
 });
+test('admin card actions surface API errors cleanly',async(t)=>{
+  const {w,$}=await setup(t,false);
+  w.fetch=async(url,options)=>{
+    if(options?.method==='PATCH'){
+      return {ok:false,json:async()=>({error:'This route has no remaining seats.'})};
+    }
+    const data=url.endsWith('/monitoring')?{company:null,routes:[{id:2,name:'Express',routeType:'SHUTTLE',departureTime:'08:00',arrivalTime:'08:30',pickupLocationId:1,pickupLocationName:'Hub',assignedRiders:1,capacity:1,isActive:true,stops:[]}],shuttles:[]}
+      :url.endsWith('/locations')?{locations:[{id:1,name:'Hub',address:'Hub road',isActive:true,latitude:37.4,longitude:-122,type:'BUS_STOP'}]}
+      :url.endsWith('/drivers')?{drivers:[]}
+      :{employees:[{userId:5,name:'Eva',email:'eva@example.com',address:'1 Home St',isActive:true,pickupLocationId:1,shuttleRouteId:null}]};
+    return {ok:true,json:async()=>data};
+  };
+  $('admin-refresh').click();
+  await tick();await tick();
+  const saveBtn=[...w.document.querySelectorAll('#employee-list button')].find(b=>b.textContent==='Save assignment');
+  assert.ok(saveBtn);
+  saveBtn.click();
+  await tick();await tick();
+  assert.equal($('admin-status').textContent,'This route has no remaining seats.');
+  assert.equal(saveBtn.disabled,false);
+});

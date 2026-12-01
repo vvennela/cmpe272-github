@@ -939,26 +939,6 @@
     if (nearby.hub) void loadNearby(nearby.hub, nearby.category, { force: true });
   });
 
-  async function initAddressAutocomplete() {
-    const key = document.querySelector('.directions-panel').dataset.browserKey;
-    if (!key) return;
-    try {
-      const maps = await loadGoogleMaps();
-      if (!maps.places?.Autocomplete) return;
-      for (const id of ['nearest-address', 'directions-origin']) {
-        const input = $(id);
-        if (!input) continue;
-        new maps.places.Autocomplete(input, {
-          types: ['address'],
-          componentRestrictions: { country: 'us' },
-          fields: ['formatted_address', 'geometry'],
-        });
-      }
-    } catch (_) {
-      // Native address entry and server geocoding remain available.
-    }
-  }
-
   window.addEventListener('offline', () => setStatus('You are offline. Showing any previously loaded network. Reconnect and refresh to update.', true));
   $('refresh').disabled = false;
   $('locate').disabled = false;

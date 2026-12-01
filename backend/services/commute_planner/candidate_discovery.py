@@ -33,7 +33,7 @@ class CommuteContext:
     hub_bart_connections: list
 
 
-def discover_candidates(home_coords, home_address, *, max_hub_walk_km=2.5, max_bart_hub_km=3.0):
+def discover_candidates(home_coords, home_address, *, max_bart_hub_km=3.0):
     """Gather feasible company hubs, shuttle routes, and nearby BART connections."""
     company = company_repository.get_company()
     if company is None or company.latitude is None or company.longitude is None:

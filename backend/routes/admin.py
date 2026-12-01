@@ -1,18 +1,12 @@
 from flask import Blueprint, g, render_template, request
-from werkzeug.exceptions import BadRequest, Forbidden, HTTPException
+from werkzeug.exceptions import Forbidden, HTTPException
 
+from backend.routes import json_body
 from backend.routes.auth import roles_required, verify_csrf
 from backend.services import admin_service, fleet_planning, gps_tracking
 
 
 admin_bp = Blueprint("admin", __name__)
-
-
-def _json_body():
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict):
-        raise BadRequest("Expected a JSON object.")
-    return body
 
 
 def _require_csrf():
@@ -49,7 +43,7 @@ def get_company():
 @roles_required("ADMIN")
 def put_company():
     _require_csrf()
-    return {"company": admin_service.update_company(_json_body())}
+    return {"company": admin_service.update_company(json_body())}
 
 
 @admin_bp.get("/api/admin/drivers")
@@ -68,7 +62,7 @@ def get_employees():
 @roles_required("ADMIN")
 def post_employee():
     _require_csrf()
-    return {"employee": admin_service.create_employee(_json_body())}, 201
+    return {"employee": admin_service.create_employee(json_body())}, 201
 
 
 @admin_bp.get("/api/admin/employees/<int:user_id>")
@@ -81,7 +75,7 @@ def get_employee(user_id):
 @roles_required("ADMIN")
 def patch_employee(user_id):
     _require_csrf()
-    return {"employee": admin_service.update_employee(user_id, _json_body())}
+    return {"employee": admin_service.update_employee(user_id, json_body())}
 
 
 @admin_bp.delete("/api/admin/employees/<int:user_id>")
@@ -102,14 +96,14 @@ def get_shuttles():
 @roles_required("ADMIN")
 def post_shuttle():
     _require_csrf()
-    return {"shuttle": admin_service.create_shuttle(_json_body())}, 201
+    return {"shuttle": admin_service.create_shuttle(json_body())}, 201
 
 
 @admin_bp.patch("/api/admin/shuttles/<int:shuttle_id>")
 @roles_required("ADMIN")
 def patch_shuttle(shuttle_id):
     _require_csrf()
-    return {"shuttle": admin_service.update_shuttle(shuttle_id, _json_body())}
+    return {"shuttle": admin_service.update_shuttle(shuttle_id, json_body())}
 
 
 @admin_bp.delete("/api/admin/shuttles/<int:shuttle_id>")
@@ -124,7 +118,7 @@ def delete_shuttle(shuttle_id):
 @roles_required("ADMIN", "DRIVER")
 def post_shuttle_position(shuttle_id):
     _require_csrf()
-    return {"shuttle": admin_service.update_shuttle_position(shuttle_id, _json_body(), g.user)}
+    return {"shuttle": admin_service.update_shuttle_position(shuttle_id, json_body(), g.user)}
 
 
 @admin_bp.get("/api/admin/locations")
@@ -137,14 +131,14 @@ def get_locations():
 @roles_required("ADMIN")
 def post_location():
     _require_csrf()
-    return {"location": admin_service.create_location(_json_body())}, 201
+    return {"location": admin_service.create_location(json_body())}, 201
 
 
 @admin_bp.patch("/api/admin/locations/<int:location_id>")
 @roles_required("ADMIN")
 def patch_location(location_id):
     _require_csrf()
-    return {"location": admin_service.update_location(location_id, _json_body())}
+    return {"location": admin_service.update_location(location_id, json_body())}
 
 
 @admin_bp.delete("/api/admin/locations/<int:location_id>")
@@ -165,14 +159,14 @@ def get_routes():
 @roles_required("ADMIN")
 def post_route():
     _require_csrf()
-    return {"route": admin_service.create_route(_json_body())}, 201
+    return {"route": admin_service.create_route(json_body())}, 201
 
 
 @admin_bp.patch("/api/admin/routes/<int:route_id>")
 @roles_required("ADMIN")
 def patch_route(route_id):
     _require_csrf()
-    return {"route": admin_service.update_route(route_id, _json_body())}
+    return {"route": admin_service.update_route(route_id, json_body())}
 
 
 @admin_bp.delete("/api/admin/routes/<int:route_id>")
@@ -199,11 +193,11 @@ def fleet_inputs():
 @roles_required("ADMIN")
 def preview_fleet():
     _require_csrf()
-    return fleet_planning.preview(_json_body())
+    return fleet_planning.preview(json_body())
 
 
 @admin_bp.post("/api/admin/fleet-plans/publish")
 @roles_required("ADMIN")
 def publish_fleet():
     _require_csrf()
-    return fleet_planning.publish(_json_body())
+    return fleet_planning.publish(json_body())

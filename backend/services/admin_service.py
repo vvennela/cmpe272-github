@@ -3,7 +3,6 @@ from datetime import time
 from email_validator import EmailNotValidError, validate_email
 from flask import current_app
 from sqlalchemy.exc import IntegrityError
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
 from werkzeug.exceptions import BadRequest, Conflict, HTTPException, NotFound
 
 from backend.database import db
@@ -19,6 +18,13 @@ from backend.repositories import (
 from backend.services import google_maps, gps_tracking
 from backend.services.fleet_capacity import check_route_schedule, check_shuttle_capacity, lock_fleet_writes
 from backend.services.geo import parse_lat_lng
+
+
+def _parse_id(value, field_name):
+    """Validate an integer database identifier before querying."""
+    if type(value) is not int or not 0 < value < 2**63:
+        raise BadRequest(f"{field_name} must be a positive integer.")
+    return value
 
 
 def _parse_time(value, field_name):
@@ -277,8 +283,8 @@ def update_employee(user_id, data):
         user.role = data["role"]
 
     if user.role == "EMPLOYEE" and ("pickupLocationId" in data or "shuttleRouteId" in data):
-        pickup_id = data.get("pickupLocationId")
-        route_id = data.get("shuttleRouteId")
+        pickup_id = _parse_id(data["pickupLocationId"], "pickupLocationId") if data.get("pickupLocationId") is not None else None
+        route_id = _parse_id(data["shuttleRouteId"], "shuttleRouteId") if data.get("shuttleRouteId") is not None else None
         if pickup_id is not None:
             hub = location_repository.get_location(pickup_id)
             if hub is None or not hub.is_active:
@@ -290,8 +296,8 @@ def update_employee(user_id, data):
         emp = employee_repository.get_or_create_employee(user.id)
         employee_repository.assign_employee(
             user.id,
-            pickup_location_id=data.get("pickupLocationId", emp.pickup_location_id),
-            shuttle_route_id=data.get("shuttleRouteId", emp.shuttle_route_id),
+            pickup_location_id=pickup_id if "pickupLocationId" in data else emp.pickup_location_id,
+            shuttle_route_id=route_id if "shuttleRouteId" in data else emp.shuttle_route_id,
         )
 
     db.session.commit()
@@ -304,8 +310,15 @@ def delete_employee(user_id):
     if user is None or user.role != "EMPLOYEE":
         raise NotFound("Employee not found.")
     # Deactivate if user is referenced elsewhere, otherwise delete account cleanly.
-    db.session.delete(user)
-    db.session.commit()
+    try:
+        db.session.delete(user)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        user = user_repository.get_user_with_employee(user_id)
+        if user is not None:
+            user.is_active = False
+            db.session.commit()
 
 
 def list_shuttles():
@@ -454,23 +467,27 @@ def delete_location(location_id):
 
 
 def _validate_route_fields(data, *, existing=None):
-    shuttle_id = data.get("shuttleId", existing.shuttle_id if existing else None)
+    raw_shuttle_id = data.get("shuttleId", existing.shuttle_id if existing else None)
+    shuttle_id = _parse_id(raw_shuttle_id, "shuttleId") if raw_shuttle_id is not None else None
     shuttle = shuttle_repository.get_shuttle(shuttle_id) if shuttle_id is not None else None
     if shuttle is None or not shuttle.is_active:
         raise BadRequest("A valid active shuttle must be assigned.")
 
-    driver_user_id = data.get("driverUserId", existing.driver_user_id if existing else None)
+    raw_driver_id = data.get("driverUserId", existing.driver_user_id if existing else None)
+    driver_user_id = _parse_id(raw_driver_id, "driverUserId") if raw_driver_id is not None else None
     if driver_user_id is not None:
         driver = db.session.get(User, driver_user_id)
         if driver is None or not driver.is_active or driver.role != "DRIVER":
             raise BadRequest("Assigned driver must be an active user with the DRIVER role.")
 
-    pickup_id = data.get("pickupLocationId", existing.pickup_location_id if existing else None)
+    raw_pickup_id = data.get("pickupLocationId", existing.pickup_location_id if existing else None)
+    pickup_id = _parse_id(raw_pickup_id, "pickupLocationId") if raw_pickup_id is not None else None
     pickup = location_repository.get_location(pickup_id) if pickup_id is not None else None
     if pickup is None or not pickup.is_active:
         raise BadRequest("A valid active starting pickup location is required.")
 
-    dest_id = data.get("destinationLocationId", existing.destination_location_id if existing else None)
+    raw_dest_id = data.get("destinationLocationId", existing.destination_location_id if existing else None)
+    dest_id = _parse_id(raw_dest_id, "destinationLocationId") if raw_dest_id is not None else None
     if dest_id is not None:
         dest = location_repository.get_location(dest_id)
         if dest is None or not dest.is_active:
@@ -492,9 +509,10 @@ def _validate_route_fields(data, *, existing=None):
         for idx, item in enumerate(raw_stops, start=1):
             if not isinstance(item, dict):
                 raise BadRequest("Each stop must be an object.")
-            loc_id = item.get("pickupLocationId")
-            if loc_id is None:
+            raw_loc_id = item.get("pickupLocationId")
+            if raw_loc_id is None:
                 raise BadRequest("Each stop must reference an administrator-configured pickup location.")
+            loc_id = _parse_id(raw_loc_id, "pickupLocationId")
             stop_loc = location_repository.get_location(loc_id)
             if stop_loc is None or not stop_loc.is_active:
                 raise BadRequest(f"Configured pickup location {loc_id} was not found or is inactive.")

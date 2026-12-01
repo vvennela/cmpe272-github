@@ -22,6 +22,20 @@ import { initFleetPlanner } from "./fleet_planner.js";
     return data;
   }
 
+  async function runCardAction(button, statusEl, action) {
+    if (button.disabled) return;
+    button.disabled = true;
+    if (statusEl && statusEl !== $('admin-status')) statusEl.textContent = '';
+    try {
+      await action();
+      await loadAll();
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function populateSelect(select, items, labelFn, emptyLabel) {
     const previous = select.value;
     select.replaceChildren();
@@ -76,26 +90,18 @@ import { initFleetPlanner } from "./fleet_planner.js";
       const actions = el('div', null, 'admin-actions');
       const posBtn = el('button', 'Update position', 'button secondary compact');
       posBtn.type = 'button';
-      posBtn.addEventListener('click', async () => {
+      posBtn.addEventListener('click', () => {
         const lat = window.prompt('New latitude:', String(shuttle.latitude));
         const lng = window.prompt('New longitude:', String(shuttle.longitude));
         if (lat === null || lng === null) return;
-        try {
-          await api(`/api/admin/shuttles/${shuttle.id}/position`, { method: 'POST', body: JSON.stringify({ latitude: lat, longitude: lng }) });
-          await loadAll();
-        } catch (err) {
-          $('shuttle-status').textContent = err.message;
-        }
+        void runCardAction(posBtn, $('shuttle-status'), () =>
+          api(`/api/admin/shuttles/${shuttle.id}/position`, { method: 'POST', body: JSON.stringify({ latitude: lat, longitude: lng }) }));
       });
       const delBtn = el('button', 'Delete', 'button secondary compact');
       delBtn.type = 'button';
-      delBtn.addEventListener('click', async () => {
-        try {
-          await api(`/api/admin/shuttles/${shuttle.id}`, { method: 'DELETE' });
-          await loadAll();
-        } catch (err) {
-          $('shuttle-status').textContent = err.message;
-        }
+      delBtn.addEventListener('click', () => {
+        void runCardAction(delBtn, $('shuttle-status'), () =>
+          api(`/api/admin/shuttles/${shuttle.id}`, { method: 'DELETE' }));
       });
       actions.append(posBtn, delBtn);
       card.append(actions);
@@ -119,19 +125,15 @@ import { initFleetPlanner } from "./fleet_planner.js";
       const actions = el('div', null, 'admin-actions');
       const toggleBtn = el('button', loc.isActive ? 'Deactivate' : 'Activate', 'button secondary compact');
       toggleBtn.type = 'button';
-      toggleBtn.addEventListener('click', async () => {
-        await api(`/api/admin/locations/${loc.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !loc.isActive }) });
-        await loadAll();
+      toggleBtn.addEventListener('click', () => {
+        void runCardAction(toggleBtn, $('location-form-status'), () =>
+          api(`/api/admin/locations/${loc.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !loc.isActive }) }));
       });
       const delBtn = el('button', 'Delete', 'button secondary compact');
       delBtn.type = 'button';
-      delBtn.addEventListener('click', async () => {
-        try {
-          await api(`/api/admin/locations/${loc.id}`, { method: 'DELETE' });
-          await loadAll();
-        } catch (err) {
-          $('location-form-status').textContent = err.message;
-        }
+      delBtn.addEventListener('click', () => {
+        void runCardAction(delBtn, $('location-form-status'), () =>
+          api(`/api/admin/locations/${loc.id}`, { method: 'DELETE' }));
       });
       actions.append(toggleBtn, delBtn);
       card.append(actions);
@@ -157,19 +159,15 @@ import { initFleetPlanner } from "./fleet_planner.js";
       const actions = el('div', null, 'admin-actions');
       const toggleBtn = el('button', route.isActive ? 'Deactivate' : 'Activate', 'button secondary compact');
       toggleBtn.type = 'button';
-      toggleBtn.addEventListener('click', async () => {
-        await api(`/api/admin/routes/${route.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !route.isActive }) });
-        await loadAll();
+      toggleBtn.addEventListener('click', () => {
+        void runCardAction(toggleBtn, $('route-status'), () =>
+          api(`/api/admin/routes/${route.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !route.isActive }) }));
       });
       const delBtn = el('button', 'Delete', 'button secondary compact');
       delBtn.type = 'button';
-      delBtn.addEventListener('click', async () => {
-        try {
-          await api(`/api/admin/routes/${route.id}`, { method: 'DELETE' });
-          await loadAll();
-        } catch (err) {
-          $('route-status').textContent = err.message;
-        }
+      delBtn.addEventListener('click', () => {
+        void runCardAction(delBtn, $('route-status'), () =>
+          api(`/api/admin/routes/${route.id}`, { method: 'DELETE' }));
       });
       actions.append(toggleBtn, delBtn);
       card.append(actions);
@@ -202,22 +200,22 @@ import { initFleetPlanner } from "./fleet_planner.js";
 
       const saveBtn = el('button', 'Save assignment', 'button secondary compact');
       saveBtn.type = 'button';
-      saveBtn.addEventListener('click', async () => {
-        await api(`/api/admin/employees/${emp.userId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            pickupLocationId: hubSelect.value ? Number(hubSelect.value) : null,
-            shuttleRouteId: routeSelect.value ? Number(routeSelect.value) : null,
-          }),
-        });
-        await loadAll();
+      saveBtn.addEventListener('click', () => {
+        void runCardAction(saveBtn, $('admin-status'), () =>
+          api(`/api/admin/employees/${emp.userId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              pickupLocationId: hubSelect.value ? Number(hubSelect.value) : null,
+              shuttleRouteId: routeSelect.value ? Number(routeSelect.value) : null,
+            }),
+          }));
       });
 
       const activeBtn = el('button', emp.isActive ? 'Deactivate' : 'Reactivate', 'button secondary compact');
       activeBtn.type = 'button';
-      activeBtn.addEventListener('click', async () => {
-        await api(`/api/admin/employees/${emp.userId}`, { method: 'PATCH', body: JSON.stringify({ isActive: !emp.isActive }) });
-        await loadAll();
+      activeBtn.addEventListener('click', () => {
+        void runCardAction(activeBtn, $('admin-status'), () =>
+          api(`/api/admin/employees/${emp.userId}`, { method: 'PATCH', body: JSON.stringify({ isActive: !emp.isActive }) }));
       });
 
       const deleteBtn = el('button', 'Delete', 'button secondary compact employee-delete');

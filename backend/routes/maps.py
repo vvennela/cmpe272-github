@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from math import asin, cos, radians, sin, sqrt
 
 from flask import Blueprint, current_app, request
 from sqlalchemy import text
@@ -9,7 +8,9 @@ from werkzeug.exceptions import BadGateway, BadRequest, HTTPException, NotFound,
 
 from backend.database import db
 from backend.repositories.route_repository import route_rows
+from backend.routes import json_body
 from backend.services import google_maps, shuttle_tracking
+from backend.services.geo import distance_km
 
 
 maps_api = Blueprint("maps", __name__, url_prefix="/api/map")
@@ -93,13 +94,6 @@ def api_error(error):
     return {"error": error.description}, error.code
 
 
-def json_body():
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict):
-        raise BadRequest("Expected a JSON object.")
-    return body
-
-
 def coordinates(value):
     if not isinstance(value, dict):
         raise BadRequest("Expected coordinates with lat and lng.")
@@ -115,13 +109,6 @@ def hub_position(hub_id):
     if hub is None:
         raise NotFound("Pickup hub not found.")
     return point(hub)
-
-
-def distance_km(origin, target):
-    lat1, lat2 = radians(origin["lat"]), radians(target["lat"])
-    half_lng = radians(target["lng"] - origin["lng"]) / 2
-    h = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin(half_lng) ** 2
-    return 12742 * asin(sqrt(min(1, h)))
 
 
 @maps_api.post("/hubs/nearest")
