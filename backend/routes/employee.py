@@ -7,6 +7,7 @@ from backend.routes.auth import login_required, verify_csrf
 from backend.models import Employee
 from backend.database import db
 from backend.services import employee_service
+from backend.services.shuttle_tracking import STALE_AFTER
 from backend.services.integrations.transit_adapter import estimate_segment
 
 
@@ -44,13 +45,16 @@ def arrival_alert():
     if not route or not route.is_active or not hub or not hub.is_active:
         return {"alert": None}
     shuttle = route.shuttle
+    if shuttle.tracking_route_id is not None and shuttle.tracking_route_id != route.id:
+        return {"alert": None}
     reported = shuttle.last_updated_at
     if not shuttle.is_active or not reported:
         return {"alert": None}
     if reported.tzinfo is None:
         reported = reported.replace(tzinfo=timezone.utc)
     age = datetime.now(timezone.utc) - reported
-    if not timedelta(0) <= age <= timedelta(minutes=5):
+    freshness = STALE_AFTER if shuttle.tracking_route_id is not None else timedelta(minutes=5)
+    if age < timedelta(0) or age >= freshness:
         return {"alert": None}
     segment = estimate_segment(
         "DRIVE", {"lat": shuttle.latitude, "lng": shuttle.longitude},

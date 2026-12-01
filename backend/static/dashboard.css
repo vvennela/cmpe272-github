@@ -118,3 +118,8 @@ body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--font-b
 .nearby-actions{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:4px}
 .nearby-actions .google-attribution{margin:0;font-size:11px}
 @media(max-width:760px){.nearby-panel{padding:20px 18px}}
+
+.shuttle-marker.stale { filter: grayscale(1); opacity: .65; }
+.tracking-row { margin: 8px 0 14px; padding-left: 12px; border-left: 3px solid var(--brand); }
+.tracking-row p { margin: 2px 0; }
+.tracking-position { color: var(--muted); font-size: 13px; }

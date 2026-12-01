@@ -2,7 +2,7 @@ from flask import Blueprint, g, render_template, request
 from werkzeug.exceptions import BadRequest, Forbidden, HTTPException
 
 from backend.routes.auth import roles_required, verify_csrf
-from backend.services import admin_service, fleet_planning
+from backend.services import admin_service, fleet_planning, gps_tracking
 
 
 admin_bp = Blueprint("admin", __name__)
@@ -25,6 +25,12 @@ def admin_api_error(error):
     if request.path.startswith("/api/"):
         return {"error": error.description}, error.code
     return error
+
+
+@admin_bp.get("/driver/tracking")
+@roles_required("DRIVER", "ADMIN")
+def driver_tracking():
+    return render_template("driver_tracking.html", routes=gps_tracking.available_routes(g.user))
 
 
 @admin_bp.get("/admin")

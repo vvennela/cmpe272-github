@@ -18,6 +18,13 @@ class Shuttle(db.Model):
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     last_updated_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
+    tracking_route_id = db.Column(db.BigInteger, db.ForeignKey(
+        "shuttle_routes.id", name="shuttles_tracking_route_fk", ondelete="SET NULL", use_alter=True,
+    ))
+    tracking_started_at = db.Column(db.DateTime(timezone=True))
+    last_stop_order = db.Column(db.Integer)
+    last_stop_at = db.Column(db.DateTime(timezone=True))
+
     __table_args__ = (
         db.CheckConstraint("capacity > 0", name="shuttles_capacity_positive"),
         db.CheckConstraint("latitude BETWEEN -90 AND 90", name="shuttles_lat_range"),

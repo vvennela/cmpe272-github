@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from math import asin, cos, radians, sin, sqrt
 
 from flask import Blueprint, current_app, request
@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import BadGateway, BadRequest, HTTPException, NotFound, UnprocessableEntity
 
 from backend.database import db
-from backend.services import google_maps
+from backend.services import google_maps, shuttle_tracking
 
 
 maps_api = Blueprint("maps", __name__, url_prefix="/api/map")
@@ -47,7 +47,8 @@ def network():
         SELECT r.id, r.shuttle_id, r.pickup_location_id, r.departure_time, r.arrival_time,
                CASE WHEN r.seat_limit < s.capacity THEN r.seat_limit ELSE s.capacity END AS capacity,
                (SELECT COUNT(*) FROM employees e WHERE e.shuttle_route_id = r.id) AS riders,
-               t.id AS stop_id, t.name, t.latitude, t.longitude
+               t.id AS stop_id, t.name, t.latitude, t.longitude, t.pickup_location_id AS stop_hub_id,
+               t.arrival_time AS stop_arrival, t.departure_time AS stop_departure
         FROM shuttle_routes r
         JOIN shuttles s ON s.id = r.shuttle_id
         LEFT JOIN route_stops t ON t.shuttle_route_id = r.id
@@ -64,16 +65,26 @@ def network():
                 "arrival": str(row["arrival_time"]), "stops": [],
             }
         if row["stop_id"] is not None:
-            routes[route_id]["stops"].append({"name": row["name"], "position": point(row)})
+            routes[route_id]["stops"].append({
+                "name": row["name"], "position": point(row),
+                "hubId": str(row["stop_hub_id"]) if row["stop_hub_id"] is not None else None,
+                "arrival": str(row["stop_arrival"]) if row["stop_arrival"] is not None else None,
+                "departure": str(row["stop_departure"]) if row["stop_departure"] is not None else None,
+            })
     return {"hubs": hubs, "routes": list(routes.values())}
 
 
 @maps_api.get("/shuttles")
 def shuttles():
-    return {"shuttles": [
-        {"id": str(row["id"]), "position": point(row)}
-        for row in rows("SELECT id, latitude, longitude FROM shuttles ORDER BY id")
-    ]}, 200, {"Cache-Control": "no-store"}
+    vehicles = rows("""
+        SELECT s.id, s.latitude, s.longitude, s.last_updated_at, s.tracking_started_at,
+               r.id AS tracking_route_id
+          FROM shuttles s LEFT JOIN shuttle_routes r
+            ON r.id = s.tracking_route_id AND r.shuttle_id = s.id AND r.is_active
+         WHERE s.is_active ORDER BY s.id
+    """)
+    now = datetime.now(timezone.utc)
+    return {"shuttles": [shuttle_tracking.public_position(row, now) for row in vehicles]}, 200, {"Cache-Control": "no-store"}
 
 
 @maps_api.errorhandler(HTTPException)
@@ -173,16 +184,27 @@ def nearby(hub_id):
 
 @maps_api.get("/routes/<int:route_id>/eta")
 def shuttle_eta(route_id):
+    hub_id = request.args.get("hubId", type=int)
+    if "hubId" in request.args and (hub_id is None or hub_id < 1):
+        raise BadRequest("hubId must be a positive integer.")
     route = rows("""
-        SELECT s.latitude, s.longitude, h.latitude AS hub_lat, h.longitude AS hub_lng
-        FROM shuttle_routes r JOIN shuttles s ON s.id = r.shuttle_id
-        JOIN pickup_locations h ON h.id = r.pickup_location_id WHERE r.id = :id
+        SELECT r.id AS route_id, r.departure_time, r.pickup_location_id,
+               s.id, s.latitude, s.longitude, s.last_updated_at, s.tracking_started_at,
+               s.tracking_route_id, s.last_stop_order, s.last_stop_at,
+               h.name, h.latitude AS hub_lat, h.longitude AS hub_lng
+          FROM shuttle_routes r JOIN shuttles s ON s.id = r.shuttle_id
+          JOIN pickup_locations h ON h.id = r.pickup_location_id
+         WHERE r.id = :id AND r.is_active AND s.is_active AND h.is_active
     """, id=route_id).first()
     if route is None:
         raise NotFound("Shuttle route not found.")
+    stops = rows("""
+        SELECT name, latitude, longitude, pickup_location_id, stop_order, arrival_time, departure_time
+          FROM route_stops WHERE shuttle_route_id = :id ORDER BY stop_order
+    """, id=route_id).all()
     db.session.remove()
-    destination = {"lat": float(route["hub_lat"]), "lng": float(route["hub_lng"])}
-    return {"routes": google_maps.compute_routes(point(route), destination)}
+    result = shuttle_tracking.pickup_eta(route, stops, hub_id, datetime.now(timezone.utc))
+    return result, 200, {"Cache-Control": "no-store"}
 
 
 @maps_api.get("/routes/<int:route_id>/options")

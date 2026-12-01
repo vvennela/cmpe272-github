@@ -12,6 +12,14 @@ Existing databases need `database/migrations/004_fleet_publications.sql` and `da
 
 To run the fleet acceptance suite, install `backend/requirements.txt` and Python Playwright, install Chromium with `python -m playwright install chromium`, and set `FLEET_TEST_DATABASE_URL` to a PostgreSQL test database where the test user can create schemas. Run `python -m unittest discover -s tests -p 'test_fleet*.py' -v`. Each test creates and removes its own schema. An existing Chromium executable can be selected with `FLEET_CHROMIUM_EXECUTABLE`.
 
+## Shuttle tracking
+
+- An assigned driver opens **Share shuttle GPS**, selects a route and starts sharing from a device on the shuttle. Keep the page open and allow location access. Use HTTPS or localhost. Start at the first pickup and stop sharing at the end of the trip.
+- Riders select a pickup hub to see its shuttle arrivals. The map checks positions every 10 seconds. A fix is stale after two minutes. A stale or unavailable fix has no arrival estimate.
+- Arrival estimates include the remaining scheduled stops, boarding time and scheduled departure holds. If Google Routes is unavailable, the dashboard labels the distance estimate.
+- Existing databases need `database/migrations/006_shuttle_tracking.sql`. Fresh databases use `database/schema.sql`.
+- Run `python tests/test_shuttle_tracking_browser.py` with the PostgreSQL and Chromium setup below. Set `TRACKING_DEPLOY_BASE_URL` to also check a running deployment with an active route.
+
 ## Rider directions checks
 
 Install the backend requirements and Python Playwright, then run `python -m playwright install chromium`. Set `FLEET_TEST_DATABASE_URL` to a PostgreSQL database where the test user can create schemas.
@@ -44,7 +52,6 @@ Install the backend requirements and Python Playwright, then run `python -m play
 
 ## Implemented backend features still needing dashboard controls
 
-- [ ] Connect shuttle ETA endpoint to the dashboard. ETA currently uses a stored position.
 - [ ] Add nearby parking, transit, cafe and restaurant results.
 - [ ] Add scheduled versus optimized route comparison.
 

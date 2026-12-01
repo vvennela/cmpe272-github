@@ -35,7 +35,7 @@
       throw error;
     } finally { clearTimeout(timer); }
   }
-  const mapState = { maps: null, instance: null, sdkPromise: null, ready: null, attempt: 0, overlays: [], hubs: new Map(), handlers: new WeakMap(), origin: null, itineraryPath: null, info: null };
+  const mapState = { maps: null, instance: null, sdkPromise: null, ready: null, attempt: 0, overlays: [], hubs: new Map(), shuttles: new Map(), handlers: new WeakMap(), origin: null, itineraryPath: null, info: null };
   function mapFailure(message) {
     $('map-status').textContent = message;
     $('fit-map').disabled = true;
@@ -83,7 +83,7 @@
   function fitMap() {
     fitPoints([
       ...state.hubs.map((hub) => hub.position),
-      ...state.shuttles.map((shuttle) => shuttle.position),
+      ...state.shuttles.filter(hasMarker).map(shuttle => shuttle.position),
       ...state.routes.flatMap((route) => route.stops.map((stop) => stop.position)),
       ...(directions.path || []),
       ...(mapState.itineraryPath || []),
@@ -94,7 +94,7 @@
     const marker = new mapState.maps.marker.AdvancedMarkerElement({ map: mapState.instance, position, title, gmpClickable: true, zIndex, anchorTop: '-50%' });
     marker.append(content);
     const handler = onClick || (() => {
-      mapState.info.setContent(text('span', title));
+      mapState.info.setContent(text('span', marker.title));
       mapState.info.open({ map: mapState.instance, anchor: marker });
     });
     marker.addEventListener('gmp-click', handler);
@@ -121,6 +121,42 @@
     icon.append(image);
     return icon;
   }
+  const fixClock = new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit',
+    timeZone: 'America/Los_Angeles', timeZoneName: 'short',
+  });
+  const arrivalClock = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short',
+  });
+  const tracking = {positionRequest: 0, pollPending: false, feedFailed: false, rows: []};
+
+  function hasMarker(shuttle) {
+    return !tracking.feedFailed && shuttle.position && ['live', 'stale'].includes(shuttle.status);
+  }
+
+  function updateShuttleMarkers() {
+    if (!mapState.instance) return;
+    const visible = new Set();
+    for (const shuttle of state.shuttles.filter(hasMarker)) {
+      visible.add(shuttle.id);
+      const status = shuttle.status === 'stale' ? 'Stale position' : 'Last update';
+      const title = `Shuttle ${shuttle.id} · ${status} ${fixClock.format(new Date(shuttle.updatedAt))}`;
+      let marker = mapState.shuttles.get(shuttle.id);
+      if (!marker) {
+        marker = addMarker(shuttle.position, title, shuttleIcon(), null, 40);
+        mapState.shuttles.set(shuttle.id, marker);
+      }
+      marker.position = shuttle.position;
+      marker.title = title;
+      marker.firstElementChild.classList.toggle('stale', shuttle.status === 'stale');
+    }
+    for (const [id, marker] of mapState.shuttles) {
+      if (visible.has(id)) continue;
+      removeOverlay(marker);
+      mapState.shuttles.delete(id);
+    }
+  }
+
   function renderMap() {
     if (!mapState.instance) return;
     clearOverlays();
@@ -144,13 +180,13 @@
         mapState.hubs.set(hub.id, addMarker(hub.position, `Select ${hub.name}`, text('span', 'H', className), () => selectHub(hub.id), hub.id === state.selected ? 100 : 50));
       }
     });
-    state.routes.filter((route) => route.hubId === state.selected).forEach((route) => {
+    routesAtHub(state.selected).forEach((route) => {
       const hub = state.hubs.find((item) => item.id === route.hubId);
       if (!hub) return;
       mapState.overlays.push(new mapState.maps.Polyline({ map: mapState.instance, path: [hub.position, ...route.stops.map((stop) => stop.position)], strokeOpacity: 0, icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: color('brand'), strokeOpacity: 0.65, scale: 3 }, offset: '0', repeat: '12px' }] }));
       route.stops.forEach((stop) => mapState.overlays.push(addMarker(stop.position, `Stop: ${stop.name}`, text('span', '', 'map-stop-marker'))));
     });
-    state.shuttles.forEach((shuttle) => mapState.overlays.push(addMarker(shuttle.position, `Shuttle ${shuttle.id} · Last reported position. Position time unavailable.`, shuttleIcon(), null, 40)));
+    updateShuttleMarkers();
     if (mapState.itineraryPath) mapState.overlays.push(new mapState.maps.Polyline({ map: mapState.instance, path: mapState.itineraryPath, strokeOpacity: 0, icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: color('accent'), strokeOpacity: 1, scale: 3 }, offset: '0', repeat: '12px' }] }));
     const origin = directions.path?.[0] || mapState.origin;
     if (origin) mapState.overlays.push(addMarker(origin, directions.path ? 'Directions starting point' : (origin.formattedAddress || 'Your selected location'), text('span', 'Y', 'map-origin-marker')));
@@ -169,6 +205,8 @@
           clearOverlays();
           mapState.hubs.forEach(removeOverlay);
           mapState.hubs.clear();
+          mapState.shuttles.forEach(removeOverlay);
+          mapState.shuttles.clear();
           mapState.instance = null;
           mapState.ready = null;
           mapFailure('Google Maps access is unavailable. Check the map setup, then try Retry map. Hubs and schedules still work.');
@@ -196,6 +234,10 @@
     mapState.ready = null;
     return result;
   }
+  function routesAtHub(hubId) {
+    return state.routes.filter(route => route.hubId === hubId || route.stops.some(stop => stop.hubId === hubId));
+  }
+
   function renderHubs() {
     $('hub-count').textContent = state.hubs.length;
     const list = $('hub-list');
@@ -205,7 +247,7 @@
       return;
     }
     for (const hub of state.hubs) {
-      const routes = state.routes.filter((route) => route.hubId === hub.id);
+      const routes = routesAtHub(hub.id);
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'hub-card';
@@ -229,7 +271,7 @@
       return;
     }
     panel.append(text('p', hub.name, 'selected-hub'));
-    const routes = state.routes.filter((route) => route.hubId === hub.id);
+    const routes = routesAtHub(hub.id);
     if (!routes.length) {
       const empty = text('div', '', 'empty');
       empty.append(text('strong', 'No shuttles scheduled'), text('p', 'This hub is on the network, but has no assigned shuttle routes. Choose another pickup hub.'));
@@ -241,22 +283,21 @@
       const available = Math.max(0, route.capacity - route.riders);
       top.append(text('h3', `Shuttle ${route.shuttleId} · Route ${route.id}`, 'route-title'), text('span', available ? `${available} seats available` : 'Shuttle full', 'seats'));
       const times = text('div', '', 'times');
-      const departure = text('div', time(route.departure), 'time');
+      const pickup = route.hubId === hub.id ? route : route.stops.find(stop => stop.hubId === hub.id);
+      const pickupTime = pickup.departure || pickup.arrival;
+      const departure = text('div', pickupTime ? time(pickupTime) : 'Unscheduled', 'time');
       departure.append(text('span', 'Departure', 'time-label'));
       const arrival = text('div', time(route.arrival), 'time');
       arrival.append(text('span', 'Arrival', 'time-label'));
       const line = text('div', '', 'journey-line');
       const minutes = (value) => { const [h, m] = value.split(':').map(Number); return h * 60 + m; };
-      const duration = (minutes(route.arrival) - minutes(route.departure) + 1440) % 1440;
-      line.append(text('span', `${duration} min`));
+      if (pickupTime) line.append(text('span', `${(minutes(route.arrival) - minutes(pickupTime) + 1440) % 1440} min`));
       times.append(departure, line, arrival);
       const stops = text('ol', '', 'stops');
       stops.setAttribute('aria-label', 'Scheduled stop order');
-      [hub, ...route.stops].forEach((stop) => stops.append(text('li', stop.name)));
+      [state.hubs.find(item => item.id === route.hubId), ...route.stops].filter(Boolean).forEach((stop) => stops.append(text('li', stop.name)));
       const notes = text('div', '', 'route-notes');
       notes.append(text('p', `${route.riders} assigned riders / ${route.capacity} seats`));
-      const stored = state.shuttles.find((shuttle) => shuttle.id === route.shuttleId);
-      notes.append(text('p', stored ? `Last reported: ${stored.position.lat.toFixed(4)}, ${stored.position.lng.toFixed(4)}. Position time unavailable.` : 'Shuttle position unavailable.'));
       card.append(top, times, stops, notes);
       panel.append(card);
     }
@@ -267,6 +308,103 @@
       panel.append(access);
     }
   }
+  function timestamp(value, formatter) {
+    const element = text('time', formatter.format(new Date(value)));
+    element.dateTime = value;
+    return element;
+  }
+
+  function showPosition(element, shuttle, route) {
+    const onRoute = shuttle?.routeId === route.id;
+    const status = onRoute && !tracking.feedFailed ? shuttle.status : 'unavailable';
+    const label = {live: 'Live position', stale: 'Stale position', unavailable: 'Position unavailable'};
+    element.textContent = label[status] || label.unavailable;
+    if (onRoute && shuttle.updatedAt) element.append(' · Last update ', timestamp(shuttle.updatedAt, fixClock));
+    return status;
+  }
+
+  async function showArrival(element, route, hubId, signal) {
+    try {
+      const eta = await request(`/api/map/routes/${route.id}/eta?hubId=${encodeURIComponent(hubId)}`, {signal});
+      if (signal.aborted) return;
+      if (eta.status === 'arrived') element.textContent = 'At this pickup hub';
+      else if (eta.status === 'passed') element.textContent = 'Already passed this pickup hub';
+      else if (eta.status === 'live' && eta.arrivalAt) {
+        element.replaceChildren('Estimated arrival ', timestamp(eta.arrivalAt, arrivalClock));
+        element.append(eta.source === 'google_routes' ? ' · Google Routes' : ' · Distance estimate');
+      } else element.textContent = 'ETA unavailable';
+    } catch {
+      if (!signal.aborted) element.textContent = 'ETA unavailable';
+    }
+  }
+
+  function updateTrackingRows() {
+    for (const row of tracking.rows) {
+      const shuttle = state.shuttles.find(item => item.id === row.route.shuttleId);
+      if (showPosition(row.position, shuttle, row.route) !== 'live') {
+        row.pending?.abort();
+        row.pending = null;
+        row.eta.textContent = 'ETA unavailable';
+        continue;
+      }
+      if (row.fixTime !== shuttle.updatedAt) {
+        row.pending?.abort();
+        row.pending = null;
+        row.eta.textContent = 'Checking arrival…';
+        row.fixTime = shuttle.updatedAt;
+      }
+      if (row.pending) continue;
+      const controller = new AbortController();
+      row.pending = controller;
+      if (!row.eta.textContent || row.eta.textContent === 'ETA unavailable') row.eta.textContent = 'Checking arrival…';
+      void showArrival(row.eta, row.route, state.selected, controller.signal).finally(() => {
+        if (row.pending === controller) row.pending = null;
+      });
+    }
+  }
+
+  function renderTracking() {
+    for (const row of tracking.rows) row.pending?.abort();
+    tracking.rows = [];
+    const panel = $('shuttle-tracking');
+    panel.replaceChildren();
+    for (const route of routesAtHub(state.selected)) {
+      const row = text('article', '', 'tracking-row');
+      row.dataset.routeId = route.id;
+      const position = text('p', '', 'tracking-position');
+      const eta = text('p', '', 'tracking-eta');
+      row.append(text('strong', `Shuttle ${route.shuttleId} · Route ${route.id}`), position, eta);
+      panel.append(row);
+      tracking.rows.push({route, position, eta, pending: null});
+    }
+    $('tracking-heading').hidden = !panel.children.length;
+    updateTrackingRows();
+  }
+
+  async function readPositions() {
+    const requestId = ++tracking.positionRequest;
+    try {
+      const data = await request('/api/map/shuttles');
+      if (requestId !== tracking.positionRequest) return;
+      state.shuttles = data.shuttles;
+      tracking.feedFailed = false;
+    } catch {
+      if (requestId === tracking.positionRequest) tracking.feedFailed = true;
+    }
+  }
+
+  async function pollTracking() {
+    if (document.hidden || !state.loaded || state.loading || tracking.pollPending) return;
+    tracking.pollPending = true;
+    try {
+      await readPositions();
+      updateShuttleMarkers();
+      updateTrackingRows();
+    } finally {
+      tracking.pollPending = false;
+    }
+  }
+
   function selectHub(id, announce = true) {
     if (state.selected !== id && mapState.itineraryPath) {
       mapState.itineraryPath = null;
@@ -279,7 +417,7 @@
     // Keep keyboard focus on the equivalent hub button when rendering selection.
     const focusedHub = document.activeElement.closest?.('.hub-card');
     const index = focusedHub ? [...$('hub-list').children].indexOf(focusedHub) : -1;
-    renderHubs(); renderSchedule();
+    renderHubs(); renderSchedule(); renderTracking();
     updateDirectionsHub(state.hubs.find((hub) => hub.id === id));
     updateNearbyHub(state.hubs.find((hub) => hub.id === id));
     renderMap();
@@ -296,19 +434,16 @@
     $('workspace').setAttribute('aria-busy', 'true');
     setStatus(state.loaded ? 'Refreshing network… Existing data stays visible.' : 'Loading shuttle network…');
     try {
-      const [networkResult, shuttleResult] = await Promise.allSettled([request('/api/map/network'), request('/api/map/shuttles')]);
-      if (networkResult.status === 'rejected') throw networkResult.reason;
-      const network = networkResult.value;
+      const [network] = await Promise.all([request('/api/map/network'), readPositions()]);
       state.hubs = network.hubs;
       state.routes = network.routes;
-      state.shuttles = shuttleResult.status === 'fulfilled' ? shuttleResult.value.shuttles : [];
       if (!state.hubs.some((hub) => hub.id === state.selected)) state.selected = state.hubs[0]?.id || null;
       state.loaded = true;
       nearby.cache.clear();
       selectHub(state.selected, false);
       fitMap();
       $('updated').textContent = `Loaded ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short' }).format(new Date())}`;
-      setStatus(shuttleResult.status === 'rejected' ? 'Schedules loaded. Shuttle positions are unavailable; refresh to try again.' : `${state.hubs.length} pickup hubs · ${state.routes.length} shuttle ${state.routes.length === 1 ? 'route' : 'routes'} · ${state.shuttles.length} stored shuttle ${state.shuttles.length === 1 ? 'position' : 'positions'}`);
+      setStatus(tracking.feedFailed ? 'Schedules loaded. Shuttle positions are unavailable; refresh to try again.' : `${state.hubs.length} pickup hubs · ${state.routes.length} shuttle ${state.routes.length === 1 ? 'route' : 'routes'}`);
     } catch (error) {
       setStatus(`${error.message} ${state.loaded ? 'Showing the previously loaded network.' : 'Use Refresh network to retry.'}`, true);
       if (!state.loaded) {
@@ -808,6 +943,8 @@
   window.addEventListener('offline', () => setStatus('You are offline. Showing any previously loaded network. Reconnect and refresh to update.', true));
   $('refresh').disabled = false;
   $('locate').disabled = false;
+  window.setInterval(pollTracking, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void pollTracking(); });
   void initMap();
   loadNetwork();
 
