@@ -56,7 +56,8 @@ def waypoint(position):
 
 
 def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimize=False,
-                   alternatives=False, steps=False, arrival_time=None, transit_modes=(), departure_time=None):
+                   alternatives=False, steps=False, arrival_time=None, transit_modes=(), departure_time=None,
+                   leg_durations=False):
     body = {"origin": waypoint(origin), "destination": waypoint(destination), "travelMode": mode}
     fields = ROUTE_FIELDS
     if mode == "DRIVE":
@@ -75,6 +76,8 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
     if optimize:
         body["optimizeWaypointOrder"] = True
         fields += ",routes.optimizedIntermediateWaypointIndex"
+    if leg_durations:
+        fields += ",routes.legs.duration"
     if steps:
         body.update(languageCode="en-US", units="METRIC")
         fields += ",routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.travelMode,routes.legs.steps.staticDuration"
