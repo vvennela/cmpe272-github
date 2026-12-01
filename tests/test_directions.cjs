@@ -359,9 +359,20 @@ test('split-flap board normalizes long slash-separated station names without mid
   assert.equal($('flap-board').dataset.current, 'BERRYESSA');
 });
 
+
 test('unauthenticated visitors do not fetch shuttle coordinates and see login prompt', async (t) => {
   const { $, calls, maps } = await setup(t, null, true, false);
   assert.equal(calls.filter(c => c.url.endsWith('/shuttles')).length, 0);
   assert.equal(maps.markers.some(marker => marker.title.startsWith('Shuttle ')), false);
   assert.match($('shuttle-tracking').textContent, /Log in to view live shuttle position/i);
 });
+
+test('workbench command trigger opens address lookup and preserves tracked bus schematic', async t => {
+  const { $, w } = await setup(t);
+  assert.equal(w.document.querySelector('.coordinate-details').open, false);
+  $('workbench-command-trigger').click();
+  assert.equal(w.document.querySelector('.coordinate-details').open, true);
+  assert.equal(w.document.activeElement, $('nearest-address'));
+  assert.match($('hero-schematic').textContent, /BUS 104/);
+});
+

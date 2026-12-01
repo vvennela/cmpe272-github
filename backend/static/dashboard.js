@@ -55,6 +55,7 @@
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
     timeZone: 'America/Los_Angeles', timeZoneName: 'short',
   });
+
   // Update the live Pacific Time clock readout in the hero terminal bar.
   function updateClock() {
     const el = $('live-pacific-clock');
@@ -108,6 +109,7 @@
 
   const readout = $('diagram-readout');
   const stations = document.querySelectorAll('.svg-station');
+
   // Highlight an SVG corridor schematic station node and update its readout caption.
   function inspectStation(node) {
     if (!readout || !node) return;
@@ -118,6 +120,7 @@
       text('span', node.dataset.detail || ''),
     );
   }
+
   stations.forEach((node) => {
     node.addEventListener('mouseenter', () => inspectStation(node));
     node.addEventListener('focus', () => inspectStation(node));
@@ -205,6 +208,23 @@
     revealTargets.filter((el) => el.classList.contains('reveal-pending')).forEach((el) => observer.observe(el));
     window.addEventListener('hashchange', revealVisibleSections);
   }
+
+  function focusQuickJump() {
+    const details = document.querySelector('.coordinate-details');
+    if (details) details.open = true;
+    const target = $('nearest-address') || $('hub-list');
+    $('workspace')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    target?.focus();
+  }
+
+  $('quick-jump-btn')?.addEventListener('click', focusQuickJump);
+  $('workbench-command-trigger')?.addEventListener('click', focusQuickJump);
+  document.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      focusQuickJump();
+    }
+  });
 
   setFlapText('BAY AREA SHUTTLE');
   updateClock();

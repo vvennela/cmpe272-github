@@ -1,66 +1,57 @@
 ---
-version: 2.1
+version: 3.0
 name: ShuttleScope
-description: Bay Area employer shuttle coordination and multimodal commute platform — Pacific Fog & Timber editorial design system with splash authentication gate.
+description: Bay Area employer shuttle coordination platform — Preserved tracking-bus splash header paired with a Linear-inspired obsidian workbench, EB Garamond editorial serif, and IBM Plex Mono telemetry.
 colors:
-  ink: "#151D19"
-  muted: "#54605A"
-  brand: "#245643"
-  brand-hover: "#1A4032"
+  ink: "#F7F8F8"
+  muted: "#9BA1A8"
+  brand: "#5E6AD2"
+  brand-fill: "#4E5AC7"
+  brand-hover: "#424DB8"
   sage: "#B7C99B"
   copper: "#C68157"
-  canvas: "#EEECE1"
-  surface: "#F7F5EE"
-  stone: "#E5E2D6"
-  tint: "#E3EAE0"
-  line: "#CFCBC0"
+  live: "#4EA776"
+  canvas: "#08090A"
+  surface: "#0F1011"
+  elevated: "#16181B"
+  splash: "#111714"
+  tint: "#1A1D24"
+  line: "rgba(255, 255, 255, 0.09)"
   accent: "#C68157"
-  error: "#B03A2E"
-  scroll: "#8F9992"
-  scroll-hover: "#636E67"
-  scroll-active: "#33433A"
+  error: "#F28B82"
+  scroll: "#3A3F47"
+  scroll-hover: "#555C66"
+  scroll-active: "#7D8590"
 typography:
   body:
-    fontFamily: '"Bricolage Grotesque", "Avenir Next", "Segoe UI", -apple-system, sans-serif'
+    fontFamily: '"EB Garamond", "Iowan Old Style", Georgia, serif'
   display:
-    fontFamily: '"Fraunces", "Iowan Old Style", "Baskerville", Georgia, serif'
+    fontFamily: '"EB Garamond", "Iowan Old Style", Georgia, serif'
   data:
     fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace'
 rounded:
-  DEFAULT: "4px"
+  DEFAULT: "8px"
 spacing:
   panel-gap: "24px"
   page-max: "1480px"
 components:
   button:
-    height: "42px"
-    rounded: "4px"
+    height: "40px"
+    rounded: "8px"
   panel:
-    rounded: "4px"
+    rounded: "12px"
 ---
 
-# ShuttleScope Design System — Pacific Fog & Timber
+# ShuttleScope Design System — Linear Obsidian & EB Garamond
 
 ## Overview
 
-A product surface for Bay Area commuters choosing a pickup hub, inspecting live shuttle arrivals, and planning door-to-desk multimodal trips across BART, bus, and employer shuttles. English (en-US), Pacific schedule times (`America/Los_Angeles`).
-
-North Star: independent editorial cartography paired with transit-dispatch clarity. Instead of boxed-in SaaS cards, pages flow across alternating full-bleed bands of Deep Forest Ink (`#151D19`), Warm Parchment (`#EEECE1`), Crisp Linen (`#F7F5EE`), and Mineral Stone (`#E5E2D6`), anchored by fine `1px` architectural rules and expressive editorial serif headlines.
-
-Runtime ownership: `backend/static/dashboard.css` `:root` is the canonical token source. Frontmatter mirrors those variables by the same names. Google map polylines and overlays read `--brand` and `--accent` from computed style, keeping the map synchronized with CSS.
-
-## Colors
-
-- **Deep Forest Ink (`#151D19`)** & **Secondary Forest (`#26332C`)**: Full-bleed opening stage, header navigation, admin telemetry header, auth split showcase, and footer. Paired with `#EEECE1` text, Muted Sage (`#B7C99B`), and Burnt Copper (`#C68157`).
-- **Warm Parchment (`#EEECE1`)**, **Crisp Linen (`#F7F5EE`)**, & **Mineral Stone (`#E5E2D6`)**: Daylight reading, map, schedules, directions, and operations bands. Paired with Deep Forest Ink (`#151D19`) text and Pine (`#245643`) interactive states.
-- **Burnt Copper (`#C68157`)**: Active vehicle markers, route pulses, and primary warm focal accents.
-- **Error Clay (`#B03A2E`)**: Always paired with accessible text labels and field association.
+Bay Area commuter network behind a full-bleed dark splash authentication gate (`splash.html`). Signed-in views preserve the animated tracking-bus splash header (`#111714`) and transition into a dark, hairline-framed Linear-inspired obsidian workspace (`#08090A` / `#0F1011` / `#16181B`). English (en-US), Pacific times (`America/Los_Angeles`).
 
 ## Typography
 
-- **Display:** `Fraunces` (optical serif with Italic WONK/SOFT accents, falling back to `Iowan Old Style` / `Georgia`) for editorial headings and page titles with tight leading (`0.98–1.08`).
-- **Functional UI & Body:** `Bricolage Grotesque` (expressive ink-trap grotesque, falling back to `Avenir Next` / `Segoe UI`) for navigation, controls, forms, and route steps.
-- **Data & Schedules:** `IBM Plex Mono` with `tabular-nums` for Pacific clock times, hub counts, split-flap badges, GPS timestamps, and coordinates.
+- **Display & Editorial Copy:** `EB Garamond` (Roman & Italic) across hero headlines, section titles, navigation, hub titles, and body copy.
+- **Data, Controls & Telemetry:** `IBM Plex Mono` (`tabular-nums`) for timestamps, coordinates, status tags, command shortcuts, seats, and schedules.
 
 ## Layout & Scrolling
 
