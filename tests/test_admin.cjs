@@ -23,7 +23,9 @@ async function setup(t,withMap=true){
       :url.endsWith('/drivers')?{drivers:[]}:{employees:[]};
     return {ok:true,json:async()=>data};
   };
-  w.eval(fs.readFileSync(path.join(root,'backend/static/admin.js'),'utf8'));
+  const planner=fs.readFileSync(path.join(root,'backend/static/fleet_planner.js'),'utf8').replace('export function initFleetPlanner','function initFleetPlanner');
+  const admin=fs.readFileSync(path.join(root,'backend/static/admin.js'),'utf8').replace(/^import .*;$/m,'');
+  w.eval(planner+'\n'+admin);
   await tick();await tick();
   return {w,$,maps,markers,calls};
 }

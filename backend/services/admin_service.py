@@ -14,6 +14,7 @@ from backend.repositories import (
     user_repository,
 )
 from backend.services import google_maps
+from backend.services.fleet_capacity import check_route_schedule, check_shuttle_capacity, lock_fleet_writes
 from backend.services.geo import parse_lat_lng
 
 
@@ -94,7 +95,7 @@ def serialize_shuttle(shuttle):
 
 def serialize_route(route):
     assigned_riders = len(route.employees)
-    capacity = route.shuttle.capacity if route.shuttle else 0
+    capacity = route.effective_capacity
     return {
         "id": route.id,
         "name": route.name or f"Route {route.id}",
@@ -158,6 +159,7 @@ def get_company():
 
 
 def update_company(data):
+    lock_fleet_writes()
     name = (data.get("name") or "").strip()
     address = (data.get("address") or "").strip()
     if not name or len(name) > 255:
@@ -187,6 +189,7 @@ def get_employee(user_id):
 
 
 def update_employee(user_id, data):
+    lock_fleet_writes()
     user = user_repository.get_user_with_employee(user_id)
     if user is None or user.role not in ("EMPLOYEE", "DRIVER"):
         raise NotFound("Employee not found.")
@@ -232,16 +235,18 @@ def update_employee(user_id, data):
             if route is None or not route.is_active:
                 raise BadRequest("Selected shuttle route does not exist or is inactive.")
         emp = employee_repository.get_or_create_employee(user.id)
-        if "pickupLocationId" in data:
-            emp.pickup_location_id = pickup_id
-        if "shuttleRouteId" in data:
-            emp.shuttle_route_id = route_id
+        employee_repository.assign_employee(
+            user.id,
+            pickup_location_id=data.get("pickupLocationId", emp.pickup_location_id),
+            shuttle_route_id=data.get("shuttleRouteId", emp.shuttle_route_id),
+        )
 
     db.session.commit()
     return serialize_employee_user(user_repository.get_user_with_employee(user.id))
 
 
 def delete_employee(user_id):
+    lock_fleet_writes()
     user = user_repository.get_user_with_employee(user_id)
     if user is None or user.role != "EMPLOYEE":
         raise NotFound("Employee not found.")
@@ -255,6 +260,7 @@ def list_shuttles():
 
 
 def create_shuttle(data):
+    lock_fleet_writes()
     capacity = data.get("capacity")
     if type(capacity) is not int or capacity <= 0:
         raise BadRequest("Capacity must be a positive integer.")
@@ -269,6 +275,7 @@ def create_shuttle(data):
 
 
 def update_shuttle(shuttle_id, data):
+    lock_fleet_writes()
     shuttle = shuttle_repository.get_shuttle(shuttle_id)
     if shuttle is None:
         raise NotFound("Shuttle not found.")
@@ -278,6 +285,8 @@ def update_shuttle(shuttle_id, data):
         cap = data.get("capacity")
         if type(cap) is not int or cap <= 0:
             raise BadRequest("Capacity must be a positive integer.")
+        if cap < shuttle.capacity:
+            check_shuttle_capacity(shuttle_id, cap)
         shuttle.capacity = cap
     if "isActive" in data:
         if not isinstance(data["isActive"], bool):
@@ -315,6 +324,7 @@ def update_shuttle_position(shuttle_id, data, actor):
 
 
 def delete_shuttle(shuttle_id):
+    lock_fleet_writes()
     shuttle = shuttle_repository.get_shuttle(shuttle_id)
     if shuttle is None:
         raise NotFound("Shuttle not found.")
@@ -329,6 +339,7 @@ def list_locations():
 
 
 def create_location(data):
+    lock_fleet_writes()
     loc_type = data.get("type", "BUS_STOP")
     if loc_type not in ("COMPANY", "BART", "BUS_STOP"):
         raise BadRequest("type must be COMPANY, BART, or BUS_STOP.")
@@ -351,6 +362,7 @@ def create_location(data):
 
 
 def update_location(location_id, data):
+    lock_fleet_writes()
     loc = location_repository.get_location(location_id)
     if loc is None:
         raise NotFound("Pickup location not found.")
@@ -385,6 +397,7 @@ def update_location(location_id, data):
 
 
 def delete_location(location_id):
+    lock_fleet_writes()
     loc = location_repository.get_location(location_id)
     if loc is None:
         raise NotFound("Pickup location not found.")
@@ -469,9 +482,11 @@ def list_routes():
 
 
 def create_route(data):
+    lock_fleet_writes()
     if "departureTime" not in data or "arrivalTime" not in data:
         raise BadRequest("departureTime and arrivalTime are required.")
     parsed = _validate_route_fields(data)
+    check_route_schedule(parsed)
     stops = parsed.pop("stops") or []
     route = route_repository.create_route(**parsed, stops=stops)
     db.session.commit()
@@ -479,10 +494,16 @@ def create_route(data):
 
 
 def update_route(route_id, data):
+    lock_fleet_writes()
     route = route_repository.get_route(route_id)
     if route is None:
         raise NotFound("Shuttle route not found.")
     parsed = _validate_route_fields(data, existing=route)
+    check_route_schedule(parsed, route)
+    if parsed["shuttle_id"] != route.shuttle_id:
+        replacement = shuttle_repository.get_shuttle(parsed["shuttle_id"])
+        if len(route.employees) > replacement.capacity:
+            raise Conflict("The replacement shuttle has fewer seats than the route's assigned riders.")
     stops = parsed.pop("stops")
     for field, value in parsed.items():
         setattr(route, field, value)
@@ -493,6 +514,7 @@ def update_route(route_id, data):
 
 
 def delete_route(route_id):
+    lock_fleet_writes()
     route = route_repository.get_route(route_id)
     if route is None:
         raise NotFound("Shuttle route not found.")

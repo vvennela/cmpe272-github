@@ -41,7 +41,7 @@ def _duration_min(start_t, end_t):
 
 def _build_shuttle_and_last_mile(route, boarding, alighting, ctx):
     """Build the company shuttle leg and optional last-mile walk to the company office."""
-    capacity = route.shuttle.capacity if route.shuttle else 0
+    capacity = route.effective_capacity
     riders = len(route.employees)
     available_seats = max(0, capacity - riders)
 

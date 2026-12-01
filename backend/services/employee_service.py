@@ -1,6 +1,7 @@
 from werkzeug.exceptions import BadRequest, HTTPException
 
 from backend.database import db
+from backend.services.fleet_capacity import lock_fleet_writes
 from backend.repositories import (
     company_repository,
     employee_repository,
@@ -37,7 +38,7 @@ def get_employee_dashboard_state(user):
     routes_by_hub = {}
     for route in routes:
         riders = len(route.employees)
-        capacity = route.shuttle.capacity if route.shuttle else 0
+        capacity = route.effective_capacity
         routes_by_hub.setdefault(route.pickup_location_id, []).append({
             "id": route.id,
             "name": route.name or f"Route {route.id}",
@@ -83,9 +84,18 @@ def get_employee_dashboard_state(user):
         }
     if emp and emp.shuttle_route:
         r = emp.shuttle_route
-        cap = r.shuttle.capacity if r.shuttle else 0
+        cap = r.effective_capacity
         riders = len(r.employees)
+        pickup_time = r.departure_time if emp.pickup_location_id == r.pickup_location_id else None
+        if pickup_time is None and emp.pickup_location_id is not None:
+            pickup_time = next((stop.departure_time or stop.arrival_time for stop in r.stops
+                                if stop.pickup_location_id == emp.pickup_location_id), None)
+        destination = r.destination_location or (r.stops[-1] if r.stops else company)
         assigned_route = {
+            "shuttleId": r.shuttle_id,
+            "shuttleName": (r.shuttle.name if r.shuttle else None) or f"Shuttle {r.shuttle_id}",
+            "pickupDepartureTime": pickup_time.strftime("%H:%M") if pickup_time else None,
+            "destinationName": destination.name if destination else None,
             "id": r.id,
             "name": r.name or f"Route {r.id}",
             "departureTime": r.departure_time.strftime("%H:%M"),
@@ -129,6 +139,7 @@ def update_home_address(user, data):
         else:
             geocode_warning = "Address saved, but coordinates could not be geocoded automatically."
 
+    lock_fleet_writes()
     user.address = address
     if lat is not None and lng is not None:
         user.latitude = lat

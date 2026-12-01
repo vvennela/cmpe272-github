@@ -1,3 +1,5 @@
+import { initFleetPlanner } from "./fleet_planner.js";
+
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -226,6 +228,7 @@
 
   async function loadAll() {
     $('admin-status').textContent = 'Refreshing operations…';
+    fleetPlanner.refreshInputs();
     try {
       const q = encodeURIComponent($('employee-search')?.value || '');
       const [mon, locs, drivers, emps] = await Promise.all([
@@ -570,6 +573,7 @@
     }
   });
 
+  const fleetPlanner = initFleetPlanner({ api, el, onPublished: loadAll });
   $('admin-refresh').disabled = false;
   $('location-search-btn').disabled = false;
   initPickerMap();

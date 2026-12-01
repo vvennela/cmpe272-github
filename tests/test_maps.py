@@ -165,6 +165,7 @@ class MapEndpointsTest(unittest.TestCase):
                 "ALTER TABLE pickup_locations ADD COLUMN type TEXT DEFAULT 'BUS_STOP'",
                 "ALTER TABLE pickup_locations ADD COLUMN parking_notes TEXT",
                 "ALTER TABLE pickup_locations ADD COLUMN bike_parking_notes TEXT",
+                "ALTER TABLE shuttle_routes ADD COLUMN seat_limit INTEGER",
                 "ALTER TABLE shuttle_routes ADD COLUMN departure_time TEXT DEFAULT '07:30:00'",
                 "ALTER TABLE shuttle_routes ADD COLUMN arrival_time TEXT DEFAULT '08:25:00'",
                 "ALTER TABLE shuttles ADD COLUMN capacity INTEGER DEFAULT 24",

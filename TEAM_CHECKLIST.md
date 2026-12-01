@@ -2,6 +2,16 @@
 
 Status as of November 30, 2026. Checked items are implemented; live Google integration still needs the setup and verification below.
 
+## Employer fleet planning
+
+The Admin portal's Fleet planning section compares morning services for a selected employee roster, fleet, office destination, and arrival deadlines. Pickups use active configured hubs. Walking and driving durations use the project's distance estimates, including a 1.25 distance multiplier. The planner reserves time between known trip endpoints and assumes the shuttle is staged at the first pickup when no preceding terminal is known. Each candidate uses at most one new trip per selected vehicle. Metrics cover the passenger trips, excluding repositioning.
+
+Publishing creates the selected routes and stop times, replaces assignments for the selected employees, and clears their assignments if the chosen option lists them as unserved. Other employees retain their assignments. Retrying the same publication returns its original receipt.
+
+Existing databases need `database/migrations/004_fleet_publications.sql` and `database/migrations/005_fleet_seat_limit.sql` after the earlier migrations. Fresh databases use `database/schema.sql`.
+
+To run the fleet acceptance suite, install `backend/requirements.txt` and Python Playwright, install Chromium with `python -m playwright install chromium`, and set `FLEET_TEST_DATABASE_URL` to a PostgreSQL test database where the test user can create schemas. Run `python -m unittest discover -s tests -p 'test_fleet*.py' -v`. Each test creates and removes its own schema. An existing Chromium executable can be selected with `FLEET_CHROMIUM_EXECUTABLE`.
+
 ## Implemented
 
 - [x] Flask API and PostgreSQL database schema.

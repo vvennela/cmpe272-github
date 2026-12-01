@@ -17,6 +17,7 @@ class ShuttleRoute(db.Model):
         db.ForeignKey("shuttles.id"),
         nullable=False,
     )
+    seat_limit = db.Column(db.Integer, db.CheckConstraint("seat_limit > 0"), nullable=True)
     driver_user_id = db.Column(
         db.BigInteger().with_variant(db.Integer, "sqlite"),
         db.ForeignKey("users.id"),
@@ -42,6 +43,11 @@ class ShuttleRoute(db.Model):
         nullable=False,
     )
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+
+    @property
+    def effective_capacity(self):
+        physical = self.shuttle.capacity if self.shuttle else 0
+        return min(physical, self.seat_limit) if self.seat_limit is not None else physical
 
 
 class RouteStop(db.Model):

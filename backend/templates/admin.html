@@ -5,7 +5,7 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>ShuttleScope · Administration Portal</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
-  <script defer src="{{ url_for('static', filename='admin.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='admin.js') }}"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to admin portal</a>
@@ -20,6 +20,41 @@
     <div class="refresh-block">
       <button id="admin-refresh" disabled class="button secondary" type="button">↻ Refresh operations</button>
       <p id="admin-status" role="status" aria-live="polite">Loading operations…</p>
+    </div>
+  </section>
+
+  <section class="panel admin-section" aria-labelledby="fleet-heading" id="fleet-planning">
+    <h2 id="fleet-heading">Fleet planning</h2>
+    <form id="fleet-form">
+      <fieldset id="fleet-inputs" disabled>
+        <div class="fleet-fields">
+          <label>Office destination<select id="fleet-destination" required></select></label>
+          <label>Earliest shuttle pickup<input id="fleet-earliest" type="time" value="06:00" required></label>
+          <label>Arrive at office by<input id="fleet-arrival" type="time" value="09:00" required></label>
+          <label>Maximum walk to hub (minutes)<input id="fleet-walk" type="number" min="1" max="1440" value="30" required></label>
+        </div>
+        <div class="fleet-rosters">
+          <fieldset><legend>Employee roster</legend>
+            <p class="small">Enter an earlier arrival time for any rider who needs one.</p>
+            <div class="fleet-list" id="fleet-roster"></div>
+          </fieldset>
+          <fieldset><legend>Available shuttles</legend>
+            <p class="small">Enter the seats available on each shuttle.</p>
+            <div class="fleet-list" id="fleet-vehicles"></div>
+          </fieldset>
+        </div>
+        <button type="submit" id="fleet-preview" class="button secondary">Compare fleet plans</button>
+      </fieldset>
+    </form>
+    <p id="fleet-status" role="status" aria-live="polite">Loading planning inputs…</p>
+    <div id="fleet-results" hidden>
+      <h3>Pickup demand</h3>
+      <div id="fleet-demand"></div>
+      <h3>Plan comparison</h3>
+      <p class="muted" id="fleet-estimates"></p>
+      <div id="fleet-options"></div>
+      <p class="muted">Publishing replaces assignments for the selected employees. Those listed as unassigned lose their previous pickup and route.</p>
+      <button type="button" id="fleet-publish" class="button primary" disabled>Publish selected plan</button>
     </div>
   </section>
 

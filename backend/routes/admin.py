@@ -2,7 +2,7 @@ from flask import Blueprint, g, render_template, request
 from werkzeug.exceptions import BadRequest, Forbidden, HTTPException
 
 from backend.routes.auth import roles_required, verify_csrf
-from backend.services import admin_service
+from backend.services import admin_service, fleet_planning
 
 
 admin_bp = Blueprint("admin", __name__)
@@ -174,3 +174,23 @@ def delete_route(route_id):
 @roles_required("ADMIN")
 def get_monitoring():
     return admin_service.monitoring_overview()
+
+
+@admin_bp.get("/api/admin/fleet-plans/inputs")
+@roles_required("ADMIN")
+def fleet_inputs():
+    return fleet_planning.inputs()
+
+
+@admin_bp.post("/api/admin/fleet-plans/preview")
+@roles_required("ADMIN")
+def preview_fleet():
+    _require_csrf()
+    return fleet_planning.preview(_json_body())
+
+
+@admin_bp.post("/api/admin/fleet-plans/publish")
+@roles_required("ADMIN")
+def publish_fleet():
+    _require_csrf()
+    return fleet_planning.publish(_json_body())
