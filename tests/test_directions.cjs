@@ -21,6 +21,7 @@ async function setup(t, directionsResponse, browserMap = false, authenticated = 
     calls.push({url,options});
     if (url.endsWith('/network')) return {ok:true,json:async()=>({hubs:[hub,other],routes:[networkRoute]})};
     if (url.endsWith('/shuttles')) return {ok:true,json:async()=>({shuttles:[{id:'5',position:{lat:37.36,lng:-122.02}}]})};
+    if (url.includes('/nearby')) return {ok:true,json:async()=>({places:[]})};
     return directionsResponse ? directionsResponse(url, options) : {ok:true,json:async()=>({routes:[route]})};
   };
   const $ = (id) => w.document.getElementById(id);

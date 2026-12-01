@@ -68,6 +68,21 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(body["includedTypes"], ["parking", "park_and_ride"])
         self.assertEqual(body["locationRestriction"]["circle"]["radius"], 1000)
         self.assertIn("places.parkingOptions", kwargs["headers"]["X-Goog-FieldMask"])
+        self.assertIn("places.types", kwargs["headers"]["X-Goog-FieldMask"])
+
+        for category, expected_types in (
+            ("transit", ["transit_station", "bus_stop", "train_station", "subway_station", "light_rail_station"]),
+            ("cafe", ["cafe"]),
+            ("restaurant", ["restaurant"]),
+        ):
+            self.connection.getresponse.return_value = self.response({
+                "places": [{"id": f"{category}-1", "displayName": {"text": f"Sample {category}"}}]
+            })
+            res = self.client.get(f"/api/map/hubs/1/nearby?category={category}")
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(len(res.json["places"]), 1)
+            cat_body = json.loads(self.connection.request.call_args.kwargs["body"])
+            self.assertEqual(cat_body["includedTypes"], expected_types)
 
     def test_nearest_and_validation(self):
         response = self.client.post("/api/map/hubs/nearest", json={"lat": 38, "lng": -120})
