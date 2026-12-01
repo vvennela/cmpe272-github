@@ -68,7 +68,7 @@ Flat white panels with quiet borders; shadows are limited to map markers. The ma
 
 ## Components
 
-Shared action classes are .button, .primary, .secondary, .compact. Hover, focus, pressed, disabled and busy states are provided; busy labels retain width. Native details owns coordinate disclosure. Native inputs and the coordinates form own validation, inline errors, field association, and first-invalid focus. Account screens reuse these controls and a shared _header.html; there are no selects, tables or dialogs.
+Shared action classes are .button, .primary, .secondary, .compact. Hover, focus, pressed, disabled and busy states are provided; busy labels retain width. Native details owns coordinate disclosure. Native inputs and the coordinates form own validation, inline errors, field association, and first-invalid focus. Account screens reuse these controls and a shared _header.html; admin and commute screens reuse native selects and time controls.
 
 Canonical feedback: #network-status for loading/refresh/network errors; #location-status for nearest-hub lookup; #coordinate-error for invalid fields; #map-status for a missing map background. These persist inline with polite status announcements. Requests time out after 12 seconds; duplicate actions are blocked. Failed refresh preserves previous data; failed positions do not hide schedules.
 
@@ -90,6 +90,8 @@ Motion is limited to 150ms button color feedback; reduced motion disables app-ow
 | Capability | Canonical owner | Source of truth | Allowed variants | Verification |
 |---|---|---|---|---|
 | Form | native dashboard/account forms and their JS; shared _header.html for logout | DESIGN.md, AUTH.md and server validation | coordinates, geolocation, directions, signup/login/logout | backend tests, tests/test_directions.cjs, tests/test_account.cjs |
+| Select/Listbox | native | dashboard/admin select elements | schedule constraint, ranking, route and driver choices | frontend and backend tests |
+| Date | native | dashboard/admin time inputs | target time and shuttle schedule times | frontend and backend tests |
 | Scrollbar | global dashboard.css baseline | :root scrollbar tokens | forced-colors system rendering | static audit and stylesheet inspection |
 
 ### Directions extension
@@ -107,3 +109,7 @@ Advanced markers use descriptive titles, native gmp-click events and the shared 
 The account screens reuse the dashboard's teal palette, flat panels and system fonts. Desktop pairs a compact transit-connection diagram with a form panel; below 760px they stack in document flow. Header controls wrap at narrow widths, and names wrap rather than clipping essential account actions. Each route has its own title and first-error focus. Shared header template owns guest links, signed-in name and POST logout; shared account template/JS owns signup and login fields, status, password toggles, and request recovery. See AUTH.md for domain and session rules.
 
 Native forms use novalidate and server-side validation with JS enhancement; errors live in named inline regions and associate with fields. Password inputs start masked, allow autofill and paste, and have accessible show/hide buttons. Busy submit preserves button size and blocks duplicates. Safe non-password values survive errors. Rate-limit and database failures retain a recovery path. Logout uses the app-owned POST form. The account layout keeps the dashboard's global scrollbar and reduced-motion baseline; no new token palette is introduced.
+
+### Team portal integration
+
+The admin portal uses the same tokens, native controls, inline status messages and Google Maps provider. Its location picker supports map clicks, dragging and manual coordinates; address lookup retains the teammate's optional OpenStreetMap geocoder. Missing Google access keeps manual coordinates and operations usable. The employee commute preview draws dashed stop connections on the shared dashboard map, labels these as connections rather than roads, and clears the preview when the selected hub or directions change. Map preview navigation focuses the network heading. Native select controls own schedule/ranking/assignment choices and native time inputs own schedule times. Admin and employee mutations retain the teammate's authorization and CSRF checks.

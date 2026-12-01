@@ -11,7 +11,7 @@ const other = { ...hub, id: '2', name: 'Berryessa' };
 const route = { duration:'600s', distanceMeters:1200, polyline:{encodedPolyline:'test-path'}, warnings:['Use sidewalks.'], legs:[{steps:[{navigationInstruction:{instructions:'Walk north.'}},{transitDetails:{transitLine:{nameShort:'22'},stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'}}}}]}] };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const networkRoute = { id:'10', hubId:'1', shuttleId:'5', capacity:24, riders:2, departure:'07:30:00', arrival:'08:25:00', stops:[{name:'Office',position:{lat:37.3361,lng:-121.8856}}] };
-async function setup(t, directionsResponse, browserMap = false) {
+async function setup(t, directionsResponse, browserMap = false, authenticated = false) {
   const dom = new JSDOM(html, { url:'http://localhost/?hub=1', runScripts:'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window;
@@ -24,6 +24,8 @@ async function setup(t, directionsResponse, browserMap = false) {
     return directionsResponse ? directionsResponse(url, options) : {ok:true,json:async()=>({routes:[route]})};
   };
   const $ = (id) => w.document.getElementById(id);
+  if (authenticated) $('commute-panel').dataset.authenticated = 'true';
+  w.HTMLElement.prototype.scrollIntoView = function() {};
   // All Google classes and network calls are mocked; no keys or billable requests.
   $('map').dataset.browserKey = browserMap === 'loading' ? 'test-browser-key' : '';
   $('map').dataset.mapId = 'DEMO_MAP_ID';
@@ -217,4 +219,21 @@ test('refreshing network data does not create a second map',async(t)=>{
   $('refresh').click();await tick();await tick();
   assert.equal(maps.instances.length,1);
   assert.equal(maps.markers.filter(marker=>marker.title.startsWith('Select ')).length,2);
+});
+
+
+test('employee commute stop preview reuses Google map and clears on hub change',async(t)=>{
+  const {$,w,maps}=await setup(t,async(url)=>({ok:true,json:async()=>url.endsWith('/profile') ? {home:{},nearbyHubs:[]} : {itineraries:[{rank:1,scenario:'Walk + Shuttle',walkingDistanceMeters:100,legs:[{mode:'WALK',origin:{name:'Home',lat:37.35,lng:-121.9},destination:{name:'Hub',lat:37.38,lng:-122}}]}]} }),true,true);
+  $('commute-plan-form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+  await tick(); await tick();
+  const button=[...$('commute-results').querySelectorAll('button')].find(b=>b.textContent.includes('Preview stops'));
+  assert.ok(button);
+  button.click(); await tick(); await tick();
+  assert.equal(maps.instances.length,1);
+  assert.match($('map-status').textContent,/connects stops only/);
+  assert.equal(w.document.activeElement,$('map-heading'));
+  const preview=maps.polylines.find(p=>p.map && p.path?.[0]?.lat===37.35);
+  assert.ok(preview);
+  $('hub-list').children[1].click();
+  assert.equal(preview.map,null);
 });

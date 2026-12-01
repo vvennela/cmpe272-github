@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>ShuttleScope · Administration Portal</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script defer src="{{ url_for('static', filename='admin.js') }}"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to admin portal</a>
+{% include '_header.html' %}
+<main id="main">
+  <section class="intro" aria-labelledby="admin-title">
+    <div>
+      <p class="eyebrow">OPERATIONS CONTROL</p>
+      <h1 id="admin-title">Administration portal.</h1>
+      <p class="subtitle">Configure company destination, fleet, drivers, pickup locations, routes, and employees.</p>
+    </div>
+    <div class="refresh-block">
+      <button id="admin-refresh" disabled class="button secondary" type="button">↻ Refresh operations</button>
+      <p id="admin-status" role="status" aria-live="polite">Loading operations…</p>
+    </div>
+  </section>
+
+  <section class="panel admin-section" aria-labelledby="monitoring-heading">
+    <div class="section-heading">
+      <div><p class="eyebrow">LIVE OPERATIONS</p><h2 id="monitoring-heading">Route &amp; fleet monitoring</h2></div>
+    </div>
+    <div id="monitoring-grid" class="admin-list"><p class="empty">Loading monitoring snapshot…</p></div>
+  </section>
+
+  <div class="admin-grid">
+    <section class="panel admin-section" aria-labelledby="company-heading">
+      <p class="eyebrow">SINGLETON DESTINATION</p>
+      <h2 id="company-heading">Company destination</h2>
+      <form id="company-form" class="admin-form" novalidate>
+        <label for="company-name">Company name</label>
+        <input id="company-name" type="text" required maxlength="255">
+        <label for="company-address">Work address</label>
+        <input id="company-address" type="text" required maxlength="500">
+        <div class="coordinate-fields">
+          <div><label for="company-lat">Latitude (optional)</label><input id="company-lat" type="text" inputmode="decimal"></div>
+          <div><label for="company-lng">Longitude (optional)</label><input id="company-lng" type="text" inputmode="decimal"></div>
+        </div>
+        <p id="company-status" class="field-error" role="status"></p>
+        <button type="submit" class="button primary">Save company destination</button>
+      </form>
+    </section>
+
+    <section class="panel admin-section" aria-labelledby="shuttle-heading">
+      <p class="eyebrow">FLEET</p>
+      <h2 id="shuttle-heading">Shuttle vehicles</h2>
+      <form id="shuttle-form" class="admin-form" novalidate>
+        <label for="shuttle-name">Vehicle name / label</label>
+        <input id="shuttle-name" type="text" placeholder="Shuttle West-1">
+        <label for="shuttle-capacity">Passenger capacity</label>
+        <input id="shuttle-capacity" type="number" min="1" required value="24">
+        <div class="coordinate-fields">
+          <div><label for="shuttle-lat">Latitude</label><input id="shuttle-lat" type="text" inputmode="decimal" required></div>
+          <div><label for="shuttle-lng">Longitude</label><input id="shuttle-lng" type="text" inputmode="decimal" required></div>
+        </div>
+        <p id="shuttle-status" class="field-error" role="status"></p>
+        <button type="submit" class="button primary">Add shuttle</button>
+      </form>
+      <div id="shuttle-list" class="admin-list"></div>
+    </section>
+  </div>
+
+  <div class="admin-grid">
+    <section class="panel admin-section" aria-labelledby="location-heading">
+      <p class="eyebrow">CONFIGURED HUBS</p>
+      <h2 id="location-heading">Pickup locations</h2>
+      <form id="location-form" class="admin-form" novalidate>
+        <label for="location-type">Location type</label>
+        <select id="location-type">
+          <option value="BUS_STOP">Bus stop / Hub</option>
+          <option value="BART">BART station</option>
+          <option value="COMPANY">Company campus</option>
+        </select>
+        <label for="location-name">Name</label>
+        <input id="location-name" type="text" required>
+        <label for="location-address">Address</label>
+        <input id="location-address" type="text" required>
+        <div class="picker-block">
+          <label for="location-search-query">Find address on map (optional, OpenStreetMap)</label>
+          <div class="inline-form">
+            <input id="location-search-query" type="search" placeholder="Search street, station, or city">
+            <button id="location-search-btn" disabled type="button" class="button secondary compact">Find on map</button>
+          </div>
+          <p id="location-search-status" class="small" role="status"></p>
+          <p class="picker-instruction">Click the map to select the pickup location.</p>
+          <div id="location-picker-map" data-browser-key="{{ config.GOOGLE_MAPS_BROWSER_API_KEY }}" data-map-id="{{ config.GOOGLE_MAPS_MAP_ID }}" class="picker-map" role="region" aria-label="Interactive map to pick pickup location coordinates"></div>
+          <p id="location-picker-coords" class="picker-coords" role="status">No coordinates selected yet.</p>
+        </div>
+        <div class="coordinate-fields">
+          <div><label for="location-lat">Latitude</label><input id="location-lat" type="text" inputmode="decimal" placeholder="37.3781" aria-describedby="location-form-status"></div>
+          <div><label for="location-lng">Longitude</label><input id="location-lng" type="text" inputmode="decimal" placeholder="-122.0307" aria-describedby="location-form-status"></div>
+        </div>
+        <label for="location-parking">Parking notes</label>
+        <input id="location-parking" type="text">
+        <label for="location-bike">Bike parking notes</label>
+        <input id="location-bike" type="text">
+        <p id="location-form-status" class="field-error" role="status"></p>
+        <button type="submit" class="button primary">Add pickup location</button>
+      </form>
+      <div id="location-list" class="admin-list"></div>
+    </section>
+
+    <section class="panel admin-section" aria-labelledby="route-heading">
+      <p class="eyebrow">SCHEDULES &amp; STOPS</p>
+      <h2 id="route-heading">Shuttle routes</h2>
+      <form id="route-form" class="admin-form" novalidate>
+        <label for="route-name">Route name</label>
+        <input id="route-name" type="text" placeholder="Morning Express">
+        <label for="route-shuttle">Assigned shuttle</label>
+        <select id="route-shuttle" required></select>
+        <label for="route-driver">Assigned driver (DRIVER role)</label>
+        <select id="route-driver"><option value="">Unassigned</option></select>
+        <label for="route-origin">Starting pickup location</label>
+        <select id="route-origin" required></select>
+        <label for="route-destination">Destination location</label>
+        <select id="route-destination"><option value="">Use route end / company</option></select>
+        <div class="coordinate-fields">
+          <div><label for="route-departure">Departure time</label><input id="route-departure" type="time" required value="07:30"></div>
+          <div><label for="route-arrival">Arrival time</label><input id="route-arrival" type="time" required value="08:20"></div>
+        </div>
+        <label for="route-type">Route type</label>
+        <select id="route-type">
+          <option value="SHUTTLE">Company Shuttle</option>
+          <option value="BUS">Bus</option>
+          <option value="BART">BART</option>
+        </select>
+        <label for="route-stops">Intermediate stops (comma-separated configured location IDs)</label>
+        <input id="route-stops" type="text" placeholder="e.g. 2, 3">
+        <p id="route-status" class="field-error" role="status"></p>
+        <button type="submit" class="button primary">Create route</button>
+      </form>
+      <div id="route-list" class="admin-list"></div>
+    </section>
+  </div>
+
+  <section class="panel admin-section" aria-labelledby="employee-heading">
+    <div class="section-heading">
+      <div><p class="eyebrow">WORKFORCE</p><h2 id="employee-heading">Employees &amp; assignments</h2></div>
+      <form id="employee-search-form" novalidate class="inline-form">
+        <input id="employee-search" type="search" placeholder="Search name, email, or address" aria-label="Search employees">
+        <button type="submit" class="button secondary compact">Search</button>
+      </form>
+    </div>
+    <div id="employee-list" class="admin-list"></div>
+  </section>
+</main>
+</body>
+</html>

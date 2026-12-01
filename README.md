@@ -172,3 +172,14 @@ Example use cases:
 ## Jenkins CI
 
 See [Jenkins setup](jenkins/README.md) for the `jenkinsJob` push-build setup.
+
+### Latest team portal update
+
+Existing databases also need the additive company/fleet/employee migration before using the admin and employee portals:
+
+```sh
+docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/migrations/003_core_enhancements.sql
+docker compose up -d --force-recreate api
+```
+
+The admin location picker uses the same restricted Google browser key. Its optional address search still uses OpenStreetMap; manually entered coordinates work without external map services. Commute previews show stop connections on the dashboard map, not calculated road geometry. The incoming legacy autocomplete helper is not enabled for new Google projects; typed address submission and server-side geocoding remain supported.

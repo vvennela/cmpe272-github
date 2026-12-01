@@ -4,17 +4,22 @@
     "backend/templates",
     "backend/static/dashboard.js",
     "backend/static/dashboard.css",
-    "backend/static/account.js"
+    "backend/static/account.js",
+    "backend/static/admin.js"
   ],
   "locale": "en-US",
   "canonicalMap": "DESIGN.md",
   "requiredCapabilities": [
     "Form",
-    "Scrollbar"
+    "Scrollbar",
+    "Select/Listbox",
+    "Date"
   ],
   "ownership": {
     "Form": "backend/templates/dashboard.html and backend/static/dashboard.js",
-    "Scrollbar": "backend/static/dashboard.css"
+    "Scrollbar": "backend/static/dashboard.css",
+    "Select/Listbox": "native",
+    "Date": "native"
   },
   "requiredCommands": [
     "unit",
@@ -23,7 +28,7 @@
   ],
   "commands": {
     "unit": "python -m unittest discover -s tests -v",
-    "javascript": "node --check backend/static/dashboard.js && node --check backend/static/account.js",
+    "javascript": "node --check backend/static/dashboard.js && node --check backend/static/account.js && node --check backend/static/admin.js",
     "ui": "npm run test:ui"
   }
 }

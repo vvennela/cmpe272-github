@@ -71,6 +71,9 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
 
 
 def geocode_address(address):
+    if not isinstance(address, str) or not address.strip():
+        raise ValueError("Address must be a non-empty string.")
+    address = address.strip()
     body = {"textQuery": address, "maxResultCount": 1}
     fields = "places.location,places.formattedAddress"
     places = google_post("places.googleapis.com", "/v1/places:searchText", body, fields, "places")
