@@ -30,7 +30,7 @@ if __name__ == "__main__":
 
 from backend.app import create_app
 from backend.database import db
-from backend.models import PickupLocation, Shuttle, User
+from backend.models import Employee, PickupLocation, Shuttle, User
 from backend.repositories import route_repository
 from fleet_postgres import fleet_database
 
@@ -127,12 +127,15 @@ class TrackingBrowserTest(unittest.TestCase):
         self.rider.goto(f"{self.base}/?hub={self.hub}")
         self.row = self.rider.locator(f'#shuttle-tracking [data-route-id="{self.route}"]')
 
+    def sign_in(self, page, email):
+        page.goto(self.base + "/login")
+        page.get_by_label("Email").fill(email)
+        page.get_by_label("Password", exact=True).fill(self.password)
+        page.locator("#account-submit").click()
+        page.wait_for_url(self.base + "/")
+
     def sign_in_driver(self):
-        self.driver.goto(self.base + "/login")
-        self.driver.get_by_label("Email").fill("driver@example.com")
-        self.driver.get_by_label("Password", exact=True).fill(self.password)
-        self.driver.locator("#account-submit").click()
-        self.driver.wait_for_url(self.base + "/")
+        self.sign_in(self.driver, "driver@example.com")
         self.driver.goto(self.base + "/driver/tracking")
         self.driver.locator("#tracking-route").select_option(str(self.route))
 
@@ -178,6 +181,40 @@ class TrackingBrowserTest(unittest.TestCase):
         expect(arrival).to_be_visible()
         expect(arrival).to_have_attribute("datetime", estimate["arrivalAt"])
         return estimate
+
+    def test_assigned_rider_alert_clears_after_pickup(self):
+        from playwright.sync_api import expect
+        with self.app.app_context():
+            rider = User(name="Test Rider", email="rider@example.com", role="EMPLOYEE", address="Home")
+            rider.set_password(self.password)
+            db.session.add(rider)
+            db.session.flush()
+            db.session.add(Employee(user_id=rider.id, shuttle_route_id=self.route, pickup_location_id=self.hub))
+            db.session.commit()
+        self.sign_in(self.rider, "rider@example.com")
+        self.rider.goto(f"{self.base}/?hub={self.hub}")
+        alert = self.rider.locator("#arrival-alert")
+        self.sign_in_driver()
+        self.send_fix(ORIGIN, start=True)
+
+        near_hub = (TARGET[0], TARGET[1] - 0.002)
+        self.send_fix(near_hub)
+        detour = self.check_live_eta()
+        self.assertEqual(detour["remainingStops"][0]["name"], "Transfer")
+        expect(alert).to_be_hidden()
+
+        self.send_fix(TRANSFER)
+        self.send_fix(near_hub)
+        self.check_live_eta()
+        expect(alert).to_contain_text("Estimated arrival in 1 min")
+        self.send_fix(TARGET)
+        self.poll()
+        expect(self.row).to_contain_text("At this pickup hub")
+        expect(alert).to_contain_text("is at Rider pickup")
+        self.send_fix((TARGET[0] + 0.002, TARGET[1]))
+        self.poll()
+        expect(self.row).to_contain_text("Already passed this pickup hub")
+        expect(alert).to_be_hidden()
 
     def test_driver_retries_after_losing_the_start_response(self):
         from playwright.sync_api import expect

@@ -393,11 +393,30 @@
     }
   }
 
+  let alertRequest = 0;
+  async function refreshArrivalAlert() {
+    if ($('commute-panel')?.dataset.authenticated !== 'true') return;
+    const id = ++alertRequest;
+    const element = $('arrival-alert');
+    let message = '';
+    try {
+      const { alert } = await request('/api/employee/arrival-alert');
+      if (alert) message = alert.minutes === 0
+        ? `${alert.shuttle} is at ${alert.hub}.`
+        : `${alert.shuttle} is near ${alert.hub}. Estimated arrival in ${alert.minutes} min.`;
+    } catch {
+      // Hide the last estimate when the latest update cannot be checked.
+    }
+    if (id !== alertRequest) return;
+    if (element.textContent !== message) element.textContent = message;
+    element.hidden = !message;
+  }
+
   async function pollTracking() {
     if (document.hidden || !state.loaded || state.loading || tracking.pollPending) return;
     tracking.pollPending = true;
     try {
-      await readPositions();
+      await Promise.all([readPositions(), refreshArrivalAlert()]);
       updateShuttleMarkers();
       updateTrackingRows();
     } finally {
@@ -434,7 +453,7 @@
     $('workspace').setAttribute('aria-busy', 'true');
     setStatus(state.loaded ? 'Refreshing network… Existing data stays visible.' : 'Loading shuttle network…');
     try {
-      const [network] = await Promise.all([request('/api/map/network'), readPositions()]);
+      const [network] = await Promise.all([request('/api/map/network'), readPositions(), refreshArrivalAlert()]);
       state.hubs = network.hubs;
       state.routes = network.routes;
       if (!state.hubs.some((hub) => hub.id === state.selected)) state.selected = state.hubs[0]?.id || null;
@@ -954,22 +973,6 @@
     const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
     $('commute-guest-note').hidden = true;
     $('commute-authenticated').hidden = false;
-
-    const arrivalAlert = $('arrival-alert');
-    async function refreshArrivalAlert() {
-      if (document.hidden) return;
-      let message = '';
-      try {
-        const { alert } = await request('/api/employee/arrival-alert');
-        if (alert) message = `${alert.shuttle} is near ${alert.hub}. Estimated drive to your pickup: ${alert.minutes} min, based on its last reported position.`;
-      } catch (_) {
-        // Hide stale arrival estimates when the position cannot be checked.
-      }
-      if (arrivalAlert.textContent !== message) arrivalAlert.textContent = message;
-      arrivalAlert.hidden = !message;
-    }
-    void refreshArrivalAlert();
-    window.setInterval(refreshArrivalAlert, 30000);
 
     function renderEmployeeState(profile) {
       $('home-address-input').value = profile.home?.address || '';

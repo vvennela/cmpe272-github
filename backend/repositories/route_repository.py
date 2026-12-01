@@ -1,3 +1,5 @@
+from sqlalchemy import text
+
 from backend.database import db
 from backend.models.Route import RouteStop, ShuttleRoute
 from backend.models.relationships import route_load_options
@@ -61,3 +63,32 @@ def replace_stops(route, stops):
         route.stops.append(stop)
     db.session.flush()
     return route
+
+
+def route_rows(sql, **params):
+    # Linked stops follow edits to their pickup hub. Older, unlinked stops
+    # carry their own name and coordinates.
+    return db.session.execute(text("""
+        WITH mapped_stops AS (
+            SELECT t.id, t.shuttle_route_id, t.pickup_location_id, t.stop_order, t.arrival_time, t.departure_time,
+                   COALESCE(h.name, t.name) AS name, COALESCE(h.latitude, t.latitude) AS latitude,
+                   COALESCE(h.longitude, t.longitude) AS longitude
+              FROM route_stops t LEFT JOIN pickup_locations h ON h.id = t.pickup_location_id
+        )
+    """ + sql), params).mappings()
+
+
+def tracking_snapshot(route_id):
+    return route_rows("""
+        SELECT r.id AS route_id, r.departure_time, r.pickup_location_id,
+               s.id, s.latitude, s.longitude, s.last_updated_at, s.tracking_started_at,
+               s.tracking_route_id, s.last_stop_order, s.last_stop_at,
+               h.name, h.latitude AS hub_lat, h.longitude AS hub_lng,
+               t.stop_order, t.pickup_location_id AS stop_hub_id, t.name AS stop_name,
+               t.latitude AS stop_lat, t.longitude AS stop_lng, t.arrival_time, t.departure_time AS stop_departure
+          FROM shuttle_routes r JOIN shuttles s ON s.id = r.shuttle_id
+          JOIN pickup_locations h ON h.id = r.pickup_location_id
+          LEFT JOIN mapped_stops t ON t.shuttle_route_id = r.id
+         WHERE r.id = :id AND r.is_active AND s.is_active AND h.is_active
+         ORDER BY t.stop_order
+    """, id=route_id).all()

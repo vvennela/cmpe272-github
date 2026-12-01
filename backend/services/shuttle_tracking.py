@@ -6,6 +6,8 @@ from math import isfinite
 from flask import current_app
 from werkzeug.exceptions import HTTPException, NotFound
 
+from backend.database import db
+from backend.repositories.route_repository import tracking_snapshot
 from backend.services import google_maps
 from backend.services.commute_planner.transfer_validator import PACIFIC
 from backend.services.geo import distance_km
@@ -177,3 +179,12 @@ def pickup_eta(route, rows, hub_id, now):
                   remainingStops=[{"name": s.name, "hubId": str(s.hub_id) if s.hub_id is not None else None}
                                   for s in remaining])
     return result
+
+
+def get_pickup_eta(route_id, hub_id, now):
+    records = tracking_snapshot(route_id)
+    if not records:
+        raise NotFound("Shuttle route not found.")
+    db.session.remove()
+    stops = [row for row in records if row["stop_order"] is not None]
+    return pickup_eta(records[0], stops, hub_id, now)

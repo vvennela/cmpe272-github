@@ -1,13 +1,14 @@
 from datetime import datetime, timedelta, timezone
+from math import ceil
 
 from flask import Blueprint, g, request
-from werkzeug.exceptions import BadRequest, Forbidden, HTTPException
+from werkzeug.exceptions import BadRequest, Forbidden, HTTPException, NotFound
 
 from backend.routes.auth import login_required, verify_csrf
 from backend.models import Employee
 from backend.database import db
 from backend.services import employee_service
-from backend.services.shuttle_tracking import STALE_AFTER
+from backend.services.shuttle_tracking import get_pickup_eta, utc
 from backend.services.integrations.transit_adapter import estimate_segment
 
 
@@ -35,6 +36,7 @@ def put_home_address():
         raise BadRequest("Expected a JSON object.")
     return employee_service.update_home_address(g.user, body)
 
+
 @employee_bp.get("/arrival-alert")
 @login_required
 def arrival_alert():
@@ -45,22 +47,31 @@ def arrival_alert():
     if not route or not route.is_active or not hub or not hub.is_active:
         return {"alert": None}
     shuttle = route.shuttle
-    if shuttle.tracking_route_id is not None and shuttle.tracking_route_id != route.id:
+    reported = utc(shuttle.last_updated_at)
+    now = datetime.now(timezone.utc)
+    if not shuttle.is_active or not reported or reported > now:
         return {"alert": None}
-    reported = shuttle.last_updated_at
-    if not shuttle.is_active or not reported:
+    alert = {"shuttle": shuttle.name or f"Shuttle {shuttle.id}", "hub": hub.name}
+    if shuttle.tracking_route_id is None:
+        # Position-only devices do not report a trip or stop progress.
+        if now - reported >= timedelta(minutes=5):
+            return {"alert": None}
+        minutes = estimate_segment(
+            "DRIVE", {"lat": shuttle.latitude, "lng": shuttle.longitude},
+            {"lat": hub.latitude, "lng": hub.longitude}, shuttle.name, hub.name,
+        ).duration_minutes
+    else:
+        try:
+            eta = get_pickup_eta(route.id, hub.id, now)
+        except NotFound:
+            return {"alert": None}
+        if eta["status"] == "arrived":
+            minutes = 0
+        elif eta["status"] == "live":
+            minutes = ceil((utc(eta["arrivalAt"]) - now).total_seconds() / 60)
+        else:
+            return {"alert": None}
+        reported = utc(eta["updatedAt"])
+    if minutes > 5:
         return {"alert": None}
-    if reported.tzinfo is None:
-        reported = reported.replace(tzinfo=timezone.utc)
-    age = datetime.now(timezone.utc) - reported
-    freshness = STALE_AFTER if shuttle.tracking_route_id is not None else timedelta(minutes=5)
-    if age < timedelta(0) or age >= freshness:
-        return {"alert": None}
-    segment = estimate_segment(
-        "DRIVE", {"lat": shuttle.latitude, "lng": shuttle.longitude},
-        {"lat": hub.latitude, "lng": hub.longitude}, shuttle.name, hub.name,
-    )
-    if segment.duration_minutes > 5:
-        return {"alert": None}
-    return {"alert": {"shuttle": shuttle.name or f"Shuttle {shuttle.id}", "hub": hub.name,
-                      "minutes": segment.duration_minutes, "reportedAt": reported.isoformat()}}
+    return {"alert": {**alert, "minutes": minutes, "reportedAt": reported.isoformat()}}
