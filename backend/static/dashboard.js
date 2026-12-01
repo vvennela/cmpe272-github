@@ -795,6 +795,22 @@
     $('commute-guest-note').hidden = true;
     $('commute-authenticated').hidden = false;
 
+    const arrivalAlert = $('arrival-alert');
+    async function refreshArrivalAlert() {
+      if (document.hidden) return;
+      let message = '';
+      try {
+        const { alert } = await request('/api/employee/arrival-alert');
+        if (alert) message = `${alert.shuttle} is near ${alert.hub}. Estimated drive to your pickup: ${alert.minutes} min, based on its last reported position.`;
+      } catch (_) {
+        // Hide stale arrival estimates when the position cannot be checked.
+      }
+      if (arrivalAlert.textContent !== message) arrivalAlert.textContent = message;
+      arrivalAlert.hidden = !message;
+    }
+    void refreshArrivalAlert();
+    window.setInterval(refreshArrivalAlert, 30000);
+
     function renderEmployeeState(profile) {
       $('home-address-input').value = profile.home?.address || '';
       $('home-lat-input').value = profile.home?.latitude ?? '';
