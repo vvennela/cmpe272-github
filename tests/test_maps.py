@@ -19,13 +19,13 @@ class MapEndpointsTest(unittest.TestCase):
         with self.app.app_context(), db.engine.begin() as connection:
             self.addCleanup(db.engine.dispose)
             for statement in (
-                "CREATE TABLE pickup_locations (id INTEGER, name TEXT, address TEXT, latitude REAL, longitude REAL)",
-                "CREATE TABLE shuttles (id INTEGER, latitude REAL, longitude REAL)",
-                "CREATE TABLE shuttle_routes (id INTEGER, shuttle_id INTEGER, pickup_location_id INTEGER)",
+                "CREATE TABLE pickup_locations (id INTEGER, name TEXT, address TEXT, latitude REAL, longitude REAL, type TEXT DEFAULT 'BUS_STOP', is_active BOOLEAN DEFAULT TRUE)",
+                "CREATE TABLE shuttles (id INTEGER, latitude REAL, longitude REAL, is_active BOOLEAN DEFAULT TRUE)",
+                "CREATE TABLE shuttle_routes (id INTEGER, shuttle_id INTEGER, pickup_location_id INTEGER, is_active BOOLEAN DEFAULT TRUE)",
                 "CREATE TABLE route_stops (id INTEGER, shuttle_route_id INTEGER, name TEXT, latitude REAL, longitude REAL, stop_order INTEGER)",
-                "INSERT INTO pickup_locations VALUES (1,'Hub','Hub Rd',37,-122),(2,'Other','Main St',38,-120)",
-                "INSERT INTO shuttles VALUES (3,36,-121)",
-                "INSERT INTO shuttle_routes VALUES (4,3,1),(5,3,2)",
+                "INSERT INTO pickup_locations (id,name,address,latitude,longitude) VALUES (1,'Hub','Hub Rd',37,-122),(2,'Other','Main St',38,-120)",
+                "INSERT INTO shuttles (id,latitude,longitude) VALUES (3,36,-121)",
+                "INSERT INTO shuttle_routes (id,shuttle_id,pickup_location_id) VALUES (4,3,1),(5,3,2)",
                 "INSERT INTO route_stops VALUES (11,4,'B',37.2,-122,2),(10,4,'A',37.1,-122,1),(12,4,'Office',37.3,-122,3),(13,5,'Office',37.3,-122,1)",
             ):
                 connection.execute(text(statement))
@@ -56,6 +56,14 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertNotIn("routingPreference", body)
         self.assertEqual(kwargs["headers"]["X-Goog-Api-Key"], "test-only")
         self.assertIn("routes.legs.steps.transitDetails", kwargs["headers"]["X-Goog-FieldMask"])
+
+    def test_only_transit_accepts_a_zoned_departure_time(self):
+        for mode, stamp in (("DRIVE", "2026-12-01T09:00:00-08:00"), ("TRANSIT", "09:00"), ("TRANSIT", "2026-12-01T09:00")):
+            response = self.client.post("/api/map/hubs/1/directions", json={
+                "origin": "1 Main St", "travelMode": mode, "departureTime": stamp,
+            })
+            self.assertEqual(response.status_code, 400)
+        self.https.assert_not_called()
 
     def test_nearby_search(self):
         self.connection.getresponse.return_value = self.response({})
@@ -177,20 +185,21 @@ class MapEndpointsTest(unittest.TestCase):
     def test_network_capacity_and_ordered_stops(self):
         with self.app.app_context(), db.engine.begin() as connection:
             for statement in (
-                "ALTER TABLE pickup_locations ADD COLUMN type TEXT DEFAULT 'BUS_STOP'",
                 "ALTER TABLE pickup_locations ADD COLUMN parking_notes TEXT",
                 "ALTER TABLE pickup_locations ADD COLUMN bike_parking_notes TEXT",
                 "ALTER TABLE shuttle_routes ADD COLUMN seat_limit INTEGER",
                 "ALTER TABLE shuttle_routes ADD COLUMN departure_time TEXT DEFAULT '07:30:00'",
                 "ALTER TABLE shuttle_routes ADD COLUMN arrival_time TEXT DEFAULT '08:25:00'",
                 "ALTER TABLE shuttles ADD COLUMN capacity INTEGER DEFAULT 24",
+                "UPDATE shuttle_routes SET is_active = FALSE WHERE id = 5",
                 "CREATE TABLE employees (id INTEGER, shuttle_route_id INTEGER)",
                 "INSERT INTO employees VALUES (1,4)",
             ):
                 connection.execute(text(statement))
         response = self.client.get("/api/map/network")
         self.assertEqual(response.status_code, 200)
-        route = next(item for item in response.json["routes"] if item["id"] == "4")
+        route, = response.json["routes"]
+        self.assertEqual(route["id"], "4")
         self.assertEqual((route["capacity"], route["riders"]), (24, 1))
         self.assertEqual([stop["name"] for stop in route["stops"]], ["A", "B", "Office"])
         self.assertEqual(self.client.get("/api/map/shuttles").json["shuttles"][0]["id"], "3")

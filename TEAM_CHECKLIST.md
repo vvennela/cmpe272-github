@@ -12,6 +12,14 @@ Existing databases need `database/migrations/004_fleet_publications.sql` and `da
 
 To run the fleet acceptance suite, install `backend/requirements.txt` and Python Playwright, install Chromium with `python -m playwright install chromium`, and set `FLEET_TEST_DATABASE_URL` to a PostgreSQL test database where the test user can create schemas. Run `python -m unittest discover -s tests -p 'test_fleet*.py' -v`. Each test creates and removes its own schema. An existing Chromium executable can be selected with `FLEET_CHROMIUM_EXECUTABLE`.
 
+## Rider directions checks
+
+Install the backend requirements and Python Playwright, then run `python -m playwright install chromium`. Set `FLEET_TEST_DATABASE_URL` to a PostgreSQL database where the test user can create schemas.
+
+- Run `python tests/run_rider_dry_run.py` for address lookup, all four travel modes, map drawing, transit transfers, and provider outages. It uses local Google and agency fixtures and fails if a required check skips.
+- For current agency schedules, set `RIDER_LIVE_BART=1` and `RIDER_LIVE_VTA=1` and run `python -m unittest discover -s tests -v`.
+- For live Google verification, configure the server and browser keys on the test deployment, set the server key in the test environment, and run the same suite with `RIDER_DEPLOY_BASE_URL` and `RIDER_LIVE_GOOGLE=1`. The browser test uses the example pickup network by default.
+
 ## Implemented
 
 - [x] Flask API and PostgreSQL database schema.
@@ -56,7 +64,8 @@ To run the fleet acceptance suite, install `backend/requirements.txt` and Python
 
 - [ ] Email verification, password reset and revocable server-side sessions for account recovery/all-device logout.
 - [ ] Admin UI/endpoint to promote or provision admin accounts (initial admin still provisioned in DB).
-- [ ] Live GTFS/BART schedule verification with a configured `BART_API_KEY` and `GOOGLE_MAPS_API_KEY`.
+- [x] BART trip planner times and train transfers checked against BART’s current GTFS feed through the signed-in rider flow. VTA bus-to-shuttle timing checked using the agency’s published schedule.
+- [ ] Run the live Google Places, four-mode Routes, Maps JavaScript and Google-to-VTA timetable tests with deployment credentials. Set `RIDER_DEPLOY_BASE_URL` and `RIDER_LIVE_GOOGLE=1` in the rider test environment.
 - [x] Mocked UI regression tests for the Google admin location picker and employee commute map preview; real Chromium tests also cover managing employees and vehicles, fleet publishing, commute planning and driver updates.
 - [ ] Migrate the teammate’s optional legacy address autocomplete to Places Autocomplete (New) before enabling it for new Google projects. Typed addresses and server-side lookup work now.
 

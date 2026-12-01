@@ -1,43 +1,33 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 
+PACIFIC = ZoneInfo("America/Los_Angeles")
 MIN_TRANSFER_BUFFER_MINUTES = 4
 MAX_WAIT_MINUTES = 60
 
 
-def time_to_minutes(t):
-    return t.hour * 60 + t.minute
-
-
-def add_minutes(t, minutes):
-    dt = datetime.combine(datetime.today(), t) + timedelta(minutes=minutes)
-    return dt.time().replace(second=0, microsecond=0)
-
-
-def subtract_minutes(t, minutes):
-    dt = datetime.combine(datetime.today(), t) - timedelta(minutes=minutes)
-    return dt.time().replace(second=0, microsecond=0)
+def service_instant(service_date, local_clock):
+    """Do transfer arithmetic on UTC instants, including on daylight-saving changeovers."""
+    return datetime.combine(service_date, local_clock, PACIFIC).astimezone(timezone.utc)
 
 
 def validate_transfer(arrival_time, next_departure_time, *, buffer_minutes=MIN_TRANSFER_BUFFER_MINUTES):
-    """Check whether arrival + transfer buffer precedes next_departure within a reasonable wait."""
-    arr_min = time_to_minutes(arrival_time)
-    dep_min = time_to_minutes(next_departure_time)
-    wait = dep_min - arr_min
-    if wait < buffer_minutes:
+    """A connection needs enough time to board, with a wait of at most one hour."""
+    if isinstance(arrival_time, datetime):
+        seconds = (next_departure_time - arrival_time).total_seconds()
+    else:
+        # Accept same-day local timetable clocks for existing callers.
+        day = datetime.today().date()
+        seconds = (datetime.combine(day, next_departure_time) - datetime.combine(day, arrival_time)).total_seconds()
+    if not buffer_minutes * 60 <= seconds <= MAX_WAIT_MINUTES * 60:
         return False, None
-    if wait > MAX_WAIT_MINUTES:
-        return False, None
-    return True, wait
+    return True, int(seconds // 60)
 
 
 def matches_time_constraint(itinerary_dep, itinerary_arr, *, target_time, time_mode):
-    """Validate desired arrival or departure time constraint."""
     if target_time is None:
         return True
-    dep_m = time_to_minutes(itinerary_dep)
-    arr_m = time_to_minutes(itinerary_arr)
-    target_m = time_to_minutes(target_time)
     if time_mode == "arrive_by":
-        return arr_m <= target_m
-    return dep_m >= target_m
+        return itinerary_arr <= target_time
+    return itinerary_dep >= target_time

@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import date, datetime, time
 
 from werkzeug.exceptions import BadRequest
 
@@ -6,6 +6,7 @@ from backend.repositories import company_repository
 from backend.services.commute_planner.candidate_discovery import discover_candidates
 from backend.services.commute_planner.itinerary_generator import generate_itineraries
 from backend.services.commute_planner.scoring_engine import STRATEGIES, rank_itineraries
+from backend.services.commute_planner.transfer_validator import PACIFIC
 from backend.services.geo import parse_lat_lng
 from backend.services.integrations import transit_adapter
 
@@ -59,6 +60,16 @@ def plan_commute(user, data):
     if time_mode not in ("arrive_by", "depart_at"):
         raise BadRequest("timeMode must be arrive_by or depart_at.")
 
+    service_date = datetime.now(PACIFIC).date()
+    if "serviceDate" in data:
+        try:
+            raw_date = data["serviceDate"]
+            service_date = date.fromisoformat(raw_date)
+            if service_date.isoformat() != raw_date:
+                raise ValueError
+        except (TypeError, ValueError) as exc:
+            raise BadRequest("serviceDate must be a calendar date formatted as YYYY-MM-DD.") from exc
+
     target_time = _parse_clock_time(data.get("targetTime"))
     preference = data.get("preference", "fastest")
     if preference not in STRATEGIES:
@@ -81,6 +92,7 @@ def plan_commute(user, data):
         target_time=target_time,
         time_mode=time_mode,
         allowed_modes=allowed_modes,
+        service_date=service_date,
     )
     ranked = rank_itineraries(itineraries, preference=preference)
 
@@ -101,6 +113,8 @@ def plan_commute(user, data):
         },
         "preference": preference,
         "timeMode": time_mode,
+        "serviceDate": service_date.isoformat(),
+        "timeZone": PACIFIC.key,
         "targetTime": target_time.strftime("%H:%M") if target_time else None,
         "itineraries": [item.to_dict() for item in ranked],
         "limitations": limitations,

@@ -4,7 +4,7 @@ From the repository root run `bash jenkins/setup.sh`. Open `http://localhost:808
 
 The job checks GitHub main every five minutes and also accepts configured GitHub push webhooks. Polling works from a laptop without a public webhook. To register a webhook with repository admin access, route only the webhook endpoint over HTTPS and run `python3 jenkins/register-webhook.py https://YOUR-WEBHOOK-HOST`. Jenkins must be running to see new commits. Build Now tests the current **pushed** main revision.
 
-The worker runs `ci/run.sh`. JavaScript tests, Python tests, PostgreSQL integration tests and Chromium workflows must all pass, with zero skipped Python tests. The job archives the tested commit ID. For a local run on a machine with Node 22+, PostgreSQL, and Python, install `ci/requirements.txt`, run `python -m playwright install chromium`, set `FLEET_TEST_DATABASE_URL` to a disposable PostgreSQL database and run `sh ci/run.sh`.
+The worker runs `ci/run.sh`. JavaScript tests, Python tests, PostgreSQL integration tests and Chromium workflows must all pass, with zero skipped required tests. Live provider and deployed-site checks are opt-in. The job archives the tested commit ID. For a local run on a machine with Node 22+, PostgreSQL, and Python, install `ci/requirements.txt`, run `python -m playwright install chromium`, set `FLEET_TEST_DATABASE_URL` to a disposable PostgreSQL database and run `sh ci/run.sh`.
 
 ## Optional public demo
 

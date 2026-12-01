@@ -87,6 +87,9 @@
           <label><input type="radio" name="travelMode" value="TRANSIT"> Transit</label>
           <label><input type="radio" name="travelMode" value="DRIVE"> Drive</label>
         </fieldset>
+        <label id="transit-departure-label" for="transit-departure" hidden>Transit departure (optional, your local time)
+          <input id="transit-departure" type="datetime-local">
+        </label>
         <p id="directions-error" class="field-error" role="status"></p>
         <button id="get-directions" type="submit" class="button primary" disabled>Get directions</button>
       </form>
@@ -137,10 +140,12 @@
                 </select>
               </div>
               <div>
-                <label for="commute-target-time">Target time</label>
+                <label for="commute-target-time">Target time (Pacific)</label>
                 <input id="commute-target-time" type="time" value="09:00">
               </div>
             </div>
+            <label for="commute-service-date">Travel date (defaults to today in California)</label>
+            <input id="commute-service-date" type="date">
             <label for="commute-preference">Rank options by</label>
             <select id="commute-preference">
               <option value="fastest">Fastest commute</option>
