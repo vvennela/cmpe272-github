@@ -24,7 +24,13 @@
       <p class="muted">Choose where your shuttle journey begins.</p>
       <button type="button" class="button primary locate" id="locate" disabled><span aria-hidden="true">◎</span> Find my nearest hub</button>
       <p class="small" id="location-status" role="status">Uses your location once to find a hub.</p>
-      <details class="coordinate-details"><summary>Use coordinates instead</summary>
+      <details class="coordinate-details"><summary>Use address or coordinates instead</summary>
+        <form id="street-address" novalidate>
+          <label for="nearest-address">Street address</label>
+          <input id="nearest-address" name="address" type="text" autocomplete="street-address" maxlength="500" placeholder="e.g. 1 Washington Square, San Jose" aria-describedby="coordinate-error">
+          <button class="button secondary" id="find-address" type="submit">Find nearest hub by address</button>
+        </form>
+        <div class="location-divider"><span>or enter coordinates</span></div>
         <form id="coordinates" novalidate>
           <div class="coordinate-fields"><div><label for="latitude">Latitude</label><input id="latitude" name="latitude" type="text" inputmode="decimal" placeholder="37.3781" aria-describedby="coordinate-error"></div><div><label for="longitude">Longitude</label><input id="longitude" name="longitude" type="text" inputmode="decimal" placeholder="-122.0307" aria-describedby="coordinate-error"></div></div>
           <p id="coordinate-error" class="field-error" role="status"></p><button class="button secondary" id="find-coordinates" type="submit">Find nearest hub</button>

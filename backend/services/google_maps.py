@@ -70,6 +70,27 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
     return google_post("routes.googleapis.com", "/directions/v2:computeRoutes", body, fields, "routes")
 
 
+def geocode_address(address):
+    body = {"textQuery": address, "maxResultCount": 1}
+    fields = "places.location,places.formattedAddress"
+    places = google_post("places.googleapis.com", "/v1/places:searchText", body, fields, "places")
+    if not places:
+        return None
+    location = places[0].get("location")
+    if not isinstance(location, dict):
+        return None
+    latitude, longitude = location.get("latitude"), location.get("longitude")
+    if type(latitude) not in (int, float) or type(longitude) not in (int, float):
+        return None
+    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        return None
+    return {
+        "lat": latitude,
+        "lng": longitude,
+        "formattedAddress": places[0].get("formattedAddress") or address,
+    }
+
+
 def nearby_places(center, category):
     body = {
         "includedTypes": PLACE_TYPES[category],

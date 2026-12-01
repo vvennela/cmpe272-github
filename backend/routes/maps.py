@@ -110,14 +110,25 @@ def distance_km(origin, target):
 
 @maps_api.post("/hubs/nearest")
 def nearest_hub():
-    origin = coordinates(json_body())
+    body = json_body()
+    if "address" in body:
+        address = body["address"]
+        if not isinstance(address, str) or not address.strip() or len(address.strip()) > 500:
+            raise BadRequest("address must be a street address of 500 characters or fewer.")
+        origin = google_maps.geocode_address(address.strip())
+        if origin is None:
+            raise UnprocessableEntity("No location was found for that street address.")
+    else:
+        origin = coordinates(body)
     hubs = rows("SELECT id, name, address, latitude, longitude FROM pickup_locations ORDER BY id")
     nearest = min(hubs, key=lambda hub: distance_km(origin, point(hub)), default=None)
     if nearest is None:
         raise NotFound("No pickup hubs are configured.")
     position = point(nearest)
     return {"hub": {"id": str(nearest["id"]), "name": nearest["name"], "address": nearest["address"],
-                    "position": position}, "distanceKm": distance_km(origin, position)}
+                    "position": position}, "distanceKm": distance_km(origin, position),
+            "origin": {"lat": origin["lat"], "lng": origin["lng"],
+                       "formattedAddress": origin.get("formattedAddress") if "address" in body else None}}
 
 
 @maps_api.post("/hubs/<int:hub_id>/directions")

@@ -1,18 +1,110 @@
 # ShuttleScope commuter dashboard
 
-Open `http://localhost:5000/` after starting the stack. The dashboard uses the existing Flask API for pickup hubs, schedules, ordered stops, seat availability, stored shuttle positions, and nearest-hub lookup. No Google API key is needed for these features. Leaflet 1.9.4 is vendored with its license; the geographic background loads OpenStreetMap tiles and requires internet access.
+## Prerequisites
 
-Choose a hub to update the map and schedule. Use **Find my nearest hub** for a one-time browser location request, or expand **Use coordinates instead**. Coordinates are not persisted. Dashed map lines indicate stop order, not driving directions; positions are last reported and have no freshness timestamp. Seat availability is capacity minus assigned riders, not a booking guarantee. Schedule times are shown in Pacific time without implying dates of service.
+- Docker with Docker Compose 2.24 or newer
+- Node.js 22.13 or newer for frontend tests
+- Python 3.13 for the optional local test environment
 
-Start with `docker compose up --build -d`. On an empty database, load the optional sample network with:
+## Build and run
+
+The application stack includes the Flask API and PostgreSQL. From the repository root:
+
+```sh
+# Create .env.local if it does not exist, then set the values below.
+touch .env.local
+docker compose up --build -d
+```
+
+Create an ignored `.env.local` if it does not exist, and set the private account secret (Google keys are optional):
+
+```dotenv
+SESSION_SECRET=<64-character hexadecimal value>
+GOOGLE_MAPS_API_KEY=<optional server key>
+GOOGLE_MAPS_BROWSER_API_KEY=<optional browser key>
+```
+
+Generate `SESSION_SECRET` with:
+
+```sh
+python3 -c 'import secrets; print(secrets.token_hex(32))'
+```
+
+Docker reads the tracked `.env` for database settings and `.env.local` for local secrets and optional keys. Rebuild or recreate the API after changing environment files:
+
+```sh
+docker compose up --build -d
+```
+
+Open `http://127.0.0.1:5272/`. The API is published on host port `5272` because macOS AirPlay Receiver may occupy port `5000`. PostgreSQL is published on host port `5435`; the API continues to connect to PostgreSQL on container port `5432`. Confirm the API and database are healthy with:
+
+```sh
+curl --fail http://127.0.0.1:5272/healthz
+docker compose ps
+```
+
+If another process uses port `5435`, change the host side of the mapping in `docker-compose.yml`, for example `127.0.0.1:5436:5432`, and restart the stack. Do not change the container side (`5432`).
+
+View logs or stop the stack:
+
+```sh
+docker compose logs -f api postgres
+docker compose stop
+```
+
+Use `docker compose down` to remove containers and networks while preserving database data. Use `docker compose down -v` only when you want to delete the PostgreSQL volume and reset all application data.
+
+### Database setup
+
+Fresh databases initialize from `database/schema.sql` automatically. An existing database may need an additive migration:
+
+```sh
+# Employees and account email support
+ docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/migrations/002_user_email.sql
+
+# Hub access support for databases created from the original schema
+ docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/migrations/001_hub_access.sql
+```
+
+Load the optional sample network on an empty database:
 
 ```sh
 docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/example_network.sql
 ```
 
-The sample loader skips existing networks. It creates two hubs, one shuttle and a route with three stops. If port 5000 is occupied, use an ignored Compose override to map another host port (for example `127.0.0.1:5272:5000`); keep the API container port at 5000.
+The sample loader skips existing networks and creates two hubs, one shuttle, and a route with three stops.
 
-Install `backend/requirements.txt`, then run `python -m unittest discover -s tests -v`. Check the dashboard script with `node --check backend/static/dashboard.js`. There is no frontend build step. See `DESIGN.md` for UI ownership and behavior.
+If host port 5000 is occupied, create an ignored `compose.override.yaml`:
+
+```yaml
+services:
+  api:
+    ports:
+      - "127.0.0.1:5272:5000"
+```
+
+Then start with `docker compose up --build -d` and open `http://127.0.0.1:5272/`. Keep the API container port at `5000`.
+
+## Tests
+
+No frontend build step is required. Run backend and frontend checks from the repository root:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+python -m unittest discover -s tests -v
+
+npm ci
+npm run test:ui
+node --check backend/static/dashboard.js
+```
+
+The dashboard uses the existing Flask API for pickup hubs, schedules, ordered stops, seat availability, stored shuttle positions, and nearest-hub lookup. No Google API key is needed for these features. Leaflet 1.9.4 is vendored with its license; the geographic background loads OpenStreetMap tiles and requires internet access.
+
+Choose a hub to update the map and schedule. Use **Find my nearest hub** for a one-time browser location request, or expand **Use address or coordinates instead**. Enter a street address to geocode it with Google Places, or enter latitude and longitude directly. Coordinates and entered addresses are not persisted. Dashed map lines indicate stop order, not driving directions; positions are last reported and have no freshness timestamp. Seat availability is capacity minus assigned riders, not a booking guarantee. Schedule times are shown in Pacific time without implying dates of service.
+
+See `DESIGN.md` for UI ownership and behavior.
 
 ## Employee accounts
 

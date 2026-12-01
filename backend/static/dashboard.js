@@ -78,7 +78,7 @@
       L.marker(latLng(hub.position), { icon, title: `Select ${hub.name}`, alt: hub.name, keyboard: true }).bindTooltip(text('span', hub.name)).on('click', () => selectHub(hub.id)).addTo(layers);
     });
     state.shuttles.forEach((shuttle) => {
-      const icon = L.divIcon({ className: '', html: '<span class="shuttle-marker">↗</span>', iconSize: [30, 30], iconAnchor: [15, 15] });
+      const icon = L.divIcon({ className: '', html: '<span class="shuttle-marker"><img src="/static/assets/logo.svg" width="10" alt=""></span>', iconSize: [30, 30], iconAnchor: [15, 15] });
       L.marker(latLng(shuttle.position), { icon, title: `Shuttle ${shuttle.id} · Last reported position`, keyboard: true }).bindPopup(text('span', `Shuttle ${shuttle.id} · Last reported position. Position time unavailable.`)).addTo(layers);
     });
     if (fit) fitMap();
@@ -204,7 +204,9 @@
   function nearestBusy(busy) {
     state.nearestBusy = busy;
     $('locate').disabled = busy;
+    $('find-address').disabled = busy;
     $('find-coordinates').disabled = busy;
+    $('street-address').setAttribute('aria-busy', String(busy));
     $('coordinates').setAttribute('aria-busy', String(busy));
   }
   async function findNearest(position, version) {
@@ -216,11 +218,13 @@
       if (!state.loaded) await loadNetwork();
       if (!state.hubs.some((hub) => hub.id === result.hub.id)) throw new Error('The network has changed. Refresh the network and try again.');
       selectHub(result.hub.id);
-      $('location-status').textContent = `${result.hub.name} is ${number.format(result.distanceKm)} km away in a straight line.`;
+      const resolvedOrigin = result.origin || position;
+      const originLabel = resolvedOrigin.formattedAddress ? `Address: ${resolvedOrigin.formattedAddress}. ` : '';
+      $('location-status').textContent = `${originLabel}${result.hub.name} is ${number.format(result.distanceKm)} km away in a straight line.`;
       if (map) {
         userLayer.clearLayers();
-        L.circleMarker(latLng(position), { radius: 7, color: color('ink'), fillColor: color('surface'), fillOpacity: 1 }).bindTooltip(text('span', 'Your selected location')).addTo(userLayer);
-        map.fitBounds([latLng(position), latLng(result.hub.position)], { padding: [55, 55], maxZoom: 14, animate: false });
+        L.circleMarker(latLng(resolvedOrigin), { radius: 7, color: color('ink'), fillColor: color('surface'), fillOpacity: 1 }).bindTooltip(text('span', resolvedOrigin.formattedAddress || 'Your selected location')).addTo(userLayer);
+        map.fitBounds([latLng(resolvedOrigin), latLng(result.hub.position)], { padding: [55, 55], maxZoom: 14, animate: false });
       }
     } catch (error) {
       if (version === state.nearestVersion) $('location-status').textContent = error.message;
@@ -267,6 +271,22 @@
     nearestBusy(true);
     $('location-status').textContent = 'Finding your nearest hub…';
     findNearest({ lat: values[0], lng: values[1] }, ++state.nearestVersion);
+  });
+  $('street-address').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (state.nearestBusy) return;
+    const field = $('nearest-address');
+    const address = field.value.trim();
+    const valid = address.length > 0 && address.length <= 500;
+    field.setAttribute('aria-invalid', String(!valid));
+    $('coordinate-error').textContent = valid ? '' : 'Enter a street address of 500 characters or fewer.';
+    if (!valid) { field.focus(); return; }
+    nearestBusy(true);
+    $('location-status').textContent = 'Finding your nearest hub…';
+    state.nearestController?.abort();
+    state.nearestController = new AbortController();
+    const version = ++state.nearestVersion;
+    findNearest({ address }, version);
   });
   // Directions belong to the selected hub and input values, never to a stale response.
   const directions = { hub: null, signature: '', version: 0, controller: null, pending: false, map: null, line: null, mapsPromise: null };

@@ -79,6 +79,23 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/map/routes/7/eta").status_code, 404)
         self.https.assert_not_called()
 
+    def test_nearest_hub_by_address(self):
+        self.connection.getresponse.return_value = self.response({
+            "places": [{"formattedAddress": "1 Main St, Test City", "location": {"latitude": 38, "longitude": -120}}]
+        })
+        response = self.client.post("/api/map/hubs/nearest", json={"address": "  1 Main St  "})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["hub"]["id"], "2")
+        self.assertEqual(response.json["origin"]["formattedAddress"], "1 Main St, Test City")
+        body = json.loads(self.connection.request.call_args.kwargs["body"])
+        self.assertEqual(body, {"textQuery": "1 Main St", "maxResultCount": 1})
+
+        self.connection.getresponse.return_value = self.response({"places": []})
+        response = self.client.post("/api/map/hubs/nearest", json={"address": "Unknown road"})
+        self.assertEqual(response.status_code, 422)
+        for address in (None, "", "x" * 501):
+            self.assertEqual(self.client.post("/api/map/hubs/nearest", json={"address": address}).status_code, 400)
+
     def test_eta_from_stored_position(self):
         self.connection.getresponse.return_value = self.response({"routes": [{"duration": "900s"}]})
         response = self.client.get("/api/map/routes/4/eta")
