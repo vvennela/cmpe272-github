@@ -5,9 +5,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 from flask import Flask, render_template
 
-from backend.routes.auth import auth, limiter
-
 from backend.database import database_url, db
+from backend.routes.admin import admin_bp
+from backend.routes.auth import auth, limiter
+from backend.routes.commute import commute_bp
+from backend.routes.employee import employee_bp
 from backend.routes.maps import maps_api
 
 
@@ -18,7 +20,7 @@ def create_app(config=None):
     app = Flask(__name__)
     app.config.from_mapping(
         SQLALCHEMY_DATABASE_URI=database_url(),
-        SECRET_KEY=os.getenv("SESSION_SECRET"),
+        SECRET_KEY=os.getenv("SECRET_KEY"), #changed from session_secret to secret_key
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true",
@@ -28,11 +30,15 @@ def create_app(config=None):
         GOOGLE_MAPS_API_KEY=os.getenv("GOOGLE_MAPS_API_KEY", ""),
         GOOGLE_MAPS_BROWSER_API_KEY=os.getenv("GOOGLE_MAPS_BROWSER_API_KEY", ""),
     )
+    
     app.config.update(config or {})
     db.init_app(app)
     app.register_blueprint(maps_api)
     limiter.init_app(app)
     app.register_blueprint(auth)
+    app.register_blueprint(admin_bp)
+    app.register_blueprint(employee_bp)
+    app.register_blueprint(commute_bp)
 
     @app.get("/")
     def dashboard():
@@ -54,4 +60,4 @@ def create_app(config=None):
 app = create_app()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=True)

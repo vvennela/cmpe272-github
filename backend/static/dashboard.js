@@ -449,4 +449,145 @@
   $('fit-map').disabled = false;
   initMap();
   loadNetwork();
+
+  // Authenticated employee profile + multimodal commute planner.
+  const commutePanel = $('commute-panel');
+  if (commutePanel && commutePanel.dataset.authenticated === 'true') {
+    const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
+    $('commute-guest-note').hidden = true;
+    $('commute-authenticated').hidden = false;
+
+    function renderEmployeeState(profile) {
+      $('home-address-input').value = profile.home?.address || '';
+      $('home-lat-input').value = profile.home?.latitude ?? '';
+      $('home-lng-input').value = profile.home?.longitude ?? '';
+      $('commute-company-destination').textContent = profile.company
+        ? `Work destination: ${profile.company.name} — ${profile.company.address}`
+        : 'Work destination is not configured by an administrator yet.';
+
+      const assignBox = $('employee-assignment');
+      assignBox.replaceChildren();
+      if (profile.assignedHub || profile.assignedRoute) {
+        if (profile.assignedHub) assignBox.append(text('p', `Assigned pickup hub: ${profile.assignedHub.name} (${profile.assignedHub.address})`));
+        if (profile.assignedRoute) assignBox.append(text('p', `Assigned route: ${profile.assignedRoute.name} (${profile.assignedRoute.departureTime}–${profile.assignedRoute.arrivalTime}) · ${profile.assignedRoute.availableSeats} seats available`));
+      } else {
+        assignBox.append(text('p', 'No shuttle route assigned yet. Explore nearby pickup hubs below or plan a commute.'));
+      }
+
+      const nearbyBox = $('employee-nearby-hubs');
+      nearbyBox.replaceChildren();
+      if (profile.nearbyHubs?.length) {
+        nearbyBox.append(text('h4', 'Nearby configured pickup hubs'));
+        profile.nearbyHubs.slice(0, 4).forEach((hub) => {
+          const card = text('article', '', 'admin-card');
+          const distLabel = hub.distanceKm !== null ? `${number.format(hub.distanceKm)} km away` : 'Save coordinates to compute distance';
+          card.append(text('strong', `${hub.name} · ${distLabel}`), text('p', hub.address, 'muted'));
+          if (hub.routes?.length) {
+            const first = hub.routes[0];
+            card.append(text('p', `Next shuttle: ${first.departureTime}–${first.arrivalTime} · ${first.availableSeats} seats open`, 'muted'));
+          }
+          const btn = text('button', 'Select on map', 'button secondary compact');
+          btn.type = 'button';
+          btn.addEventListener('click', () => selectHub(String(hub.id)));
+          card.append(btn);
+          nearbyBox.append(card);
+        });
+      }
+    }
+
+    function renderItineraries(result) {
+      const container = $('commute-results');
+      container.replaceChildren();
+      if (result.limitations?.length) {
+        result.limitations.forEach((msg) => container.append(text('p', msg, 'directions-warning')));
+      }
+      if (!result.itineraries?.length) {
+        container.append(text('p', 'No feasible itineraries matched your request.', 'empty'));
+        return;
+      }
+      result.itineraries.forEach((it) => {
+        const card = text('article', '', 'admin-card');
+        card.append(
+          text('strong', `#${it.rank} · ${it.scenario}`),
+          text('p', `${it.departureTime || '--:--'} → ${it.arrivalTime || '--:--'} · ${it.totalDurationMinutes} min total · ${it.transferCount} transfers · ${number.format(it.walkingDistanceMeters / 1000)} km walk`, 'route-count'),
+        );
+        if (it.warnings?.length) {
+          it.warnings.forEach((w) => card.append(text('p', w, 'muted')));
+        }
+        const legsList = text('ol', '', 'stops');
+        it.legs.forEach((leg) => {
+          const item = text('li', `${leg.mode}: ${leg.origin.name} → ${leg.destination.name} (${leg.departureTime || '--'}–${leg.arrivalTime || '--'}, ${leg.durationMinutes} min, ${leg.timeKind})`);
+          if (leg.availableSeats !== null && leg.availableSeats !== undefined) {
+            item.append(text('span', ` · ${leg.availableSeats} seats open`, 'muted'));
+          }
+          legsList.append(item);
+        });
+        card.append(legsList);
+
+        const mapBtn = text('button', 'Preview stops on network map', 'button secondary compact');
+        mapBtn.type = 'button';
+        mapBtn.addEventListener('click', () => {
+          if (!map) return;
+          userLayer.clearLayers();
+          const pts = [];
+          it.legs.forEach((leg) => {
+            if (typeof leg.origin?.lat === 'number' && typeof leg.origin?.lng === 'number') pts.push([leg.origin.lat, leg.origin.lng]);
+            if (typeof leg.destination?.lat === 'number' && typeof leg.destination?.lng === 'number') pts.push([leg.destination.lat, leg.destination.lng]);
+          });
+          if (pts.length >= 2) {
+            L.polyline(pts, { color: color('accent'), weight: 4 }).addTo(userLayer);
+            map.fitBounds(pts, { padding: [45, 45], maxZoom: 13, animate: false });
+          }
+        });
+        card.append(mapBtn);
+        container.append(card);
+      });
+    }
+
+    request('/api/employee/profile').then(renderEmployeeState).catch((err) => {
+      $('home-address-status').textContent = err.message;
+    });
+
+    $('home-address-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      $('home-address-status').textContent = 'Saving home address…';
+      try {
+        const updated = await request('/api/employee/home-address', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
+          body: JSON.stringify({
+            address: $('home-address-input').value,
+            latitude: $('home-lat-input').value || null,
+            longitude: $('home-lng-input').value || null,
+          }),
+        });
+        renderEmployeeState(updated);
+        $('home-address-status').textContent = updated.warning || 'Home address saved.';
+      } catch (err) {
+        $('home-address-status').textContent = err.message;
+      }
+    });
+
+    $('commute-plan-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const modes = [...document.querySelectorAll('input[name="commuteMode"]:checked')].map((el) => el.value);
+      $('commute-plan-status').textContent = 'Planning multimodal routes…';
+      try {
+        const result = await request('/api/commute/plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
+          body: JSON.stringify({
+            timeMode: $('commute-time-mode').value,
+            targetTime: $('commute-target-time').value,
+            preference: $('commute-preference').value,
+            modes,
+          }),
+        });
+        renderItineraries(result);
+        $('commute-plan-status').textContent = `${result.itineraries.length} feasible option(s) found.`;
+      } catch (err) {
+        $('commute-plan-status').textContent = err.message;
+      }
+    });
+  }
 })();
