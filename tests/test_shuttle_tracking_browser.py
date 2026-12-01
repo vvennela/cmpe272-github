@@ -179,6 +179,38 @@ class TrackingBrowserTest(unittest.TestCase):
         expect(arrival).to_have_attribute("datetime", estimate["arrivalAt"])
         return estimate
 
+    def test_driver_retries_after_losing_the_start_response(self):
+        from playwright.sync_api import expect
+        self.sign_in_driver()
+        self.device.set_geolocation(gps(TRANSFER))
+        starts = []
+
+        def lose_response(route):
+            response = route.fetch()
+            starts.append((route.request.post_data_json, response.status))
+            route.abort()
+
+        self.driver.route("**" + self.position_path, lose_response, times=1)
+        start = self.driver.locator("#tracking-start")
+        start.click()
+        expect(self.driver.locator("#tracking-status")).to_contain_text("Start sharing to retry")
+        expect(self.driver.locator("#tracking-stop")).to_be_enabled()
+        expect(self.driver.locator("#tracking-route")).to_be_disabled()
+        self.assertEqual(starts[0][1], 200)
+        with self.driver.expect_response(lambda r: urlsplit(r.url).path == self.position_path
+                                         and r.request.post_data_json.get("action") == "start") as retry:
+            start.click()
+        self.assertTrue(retry.value.ok)
+        self.assertEqual(retry.value.request.post_data_json, starts[0][0])
+        self.send_fix(TRANSFER)
+        self.poll()
+        self.check_marker(TRANSFER)
+        self.send_fix((37.38, -122.005))  # Between the transfer stop and the selected pickup.
+        self.send_fix(TARGET)
+        self.poll()
+        expect(self.row).to_contain_text(re.compile("at this pickup hub", re.I))
+        self.check_marker(TARGET)
+
     def test_driver_gps_updates_selected_hub_eta_and_marker(self):
         from playwright.sync_api import expect
         expect(self.row).to_contain_text(re.compile("position unavailable", re.I))

@@ -18,6 +18,19 @@ def rows(sql, **params):
     return db.session.execute(text(sql), params).mappings()
 
 
+def route_rows(sql, **params):
+    # Linked stops follow edits to their pickup hub. Older, unlinked stops
+    # carry their own name and coordinates.
+    return rows("""
+        WITH mapped_stops AS (
+            SELECT t.id, t.shuttle_route_id, t.pickup_location_id, t.stop_order, t.arrival_time, t.departure_time,
+                   COALESCE(h.name, t.name) AS name, COALESCE(h.latitude, t.latitude) AS latitude,
+                   COALESCE(h.longitude, t.longitude) AS longitude
+              FROM route_stops t LEFT JOIN pickup_locations h ON h.id = t.pickup_location_id
+        )
+    """ + sql, **params)
+
+
 def point(row):
     return {"lat": float(row["latitude"]), "lng": float(row["longitude"])}
 
@@ -43,7 +56,7 @@ def network():
         """)
     ]
     routes = {}
-    for row in rows("""
+    for row in route_rows("""
         SELECT r.id, r.shuttle_id, r.pickup_location_id, r.departure_time, r.arrival_time,
                CASE WHEN r.seat_limit < s.capacity THEN r.seat_limit ELSE s.capacity END AS capacity,
                (SELECT COUNT(*) FROM employees e WHERE e.shuttle_route_id = r.id) AS riders,
@@ -51,7 +64,7 @@ def network():
                t.arrival_time AS stop_arrival, t.departure_time AS stop_departure
         FROM shuttle_routes r
         JOIN shuttles s ON s.id = r.shuttle_id
-        LEFT JOIN route_stops t ON t.shuttle_route_id = r.id
+        LEFT JOIN mapped_stops t ON t.shuttle_route_id = r.id
         JOIN pickup_locations h ON h.id = r.pickup_location_id
         WHERE r.is_active AND s.is_active AND h.is_active AND h.type <> 'COMPANY'
         ORDER BY r.departure_time, r.id, t.stop_order
@@ -187,33 +200,34 @@ def shuttle_eta(route_id):
     hub_id = request.args.get("hubId", type=int)
     if "hubId" in request.args and (hub_id is None or hub_id < 1):
         raise BadRequest("hubId must be a positive integer.")
-    route = rows("""
+    records = route_rows("""
         SELECT r.id AS route_id, r.departure_time, r.pickup_location_id,
                s.id, s.latitude, s.longitude, s.last_updated_at, s.tracking_started_at,
                s.tracking_route_id, s.last_stop_order, s.last_stop_at,
-               h.name, h.latitude AS hub_lat, h.longitude AS hub_lng
+               h.name, h.latitude AS hub_lat, h.longitude AS hub_lng,
+               t.stop_order, t.pickup_location_id AS stop_hub_id, t.name AS stop_name,
+               t.latitude AS stop_lat, t.longitude AS stop_lng, t.arrival_time, t.departure_time AS stop_departure
           FROM shuttle_routes r JOIN shuttles s ON s.id = r.shuttle_id
           JOIN pickup_locations h ON h.id = r.pickup_location_id
+          LEFT JOIN mapped_stops t ON t.shuttle_route_id = r.id
          WHERE r.id = :id AND r.is_active AND s.is_active AND h.is_active
-    """, id=route_id).first()
-    if route is None:
-        raise NotFound("Shuttle route not found.")
-    stops = rows("""
-        SELECT name, latitude, longitude, pickup_location_id, stop_order, arrival_time, departure_time
-          FROM route_stops WHERE shuttle_route_id = :id ORDER BY stop_order
+         ORDER BY t.stop_order
     """, id=route_id).all()
+    if not records:
+        raise NotFound("Shuttle route not found.")
     db.session.remove()
-    result = shuttle_tracking.pickup_eta(route, stops, hub_id, datetime.now(timezone.utc))
+    stops = [row for row in records if row["stop_order"] is not None]
+    result = shuttle_tracking.pickup_eta(records[0], stops, hub_id, datetime.now(timezone.utc))
     return result, 200, {"Cache-Control": "no-store"}
 
 
 @maps_api.get("/routes/<int:route_id>/options")
 def route_options(route_id):
-    records = rows("""
+    records = route_rows("""
         SELECT h.name AS hub_name, h.latitude AS hub_lat, h.longitude AS hub_lng,
                t.id, t.name, t.latitude, t.longitude
         FROM shuttle_routes r JOIN pickup_locations h ON h.id = r.pickup_location_id
-        LEFT JOIN route_stops t ON t.shuttle_route_id = r.id
+        LEFT JOIN mapped_stops t ON t.shuttle_route_id = r.id
         WHERE r.id = :id ORDER BY t.stop_order
     """, id=route_id).all()
     if not records:

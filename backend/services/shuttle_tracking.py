@@ -77,9 +77,9 @@ def _scheduled_stops(route, rows):
         return scheduled.astimezone(timezone.utc)
 
     for row in rows:
-        stops.append(Stop(row["stop_order"], row["pickup_location_id"], row["name"], {
-            "lat": float(row["latitude"]), "lng": float(row["longitude"]),
-        }, next_instant(row["arrival_time"]), next_instant(row["departure_time"])))
+        stops.append(Stop(row["stop_order"], row["stop_hub_id"], row["stop_name"], {
+            "lat": float(row["stop_lat"]), "lng": float(row["stop_lng"]),
+        }, next_instant(row["arrival_time"]), next_instant(row["stop_departure"])))
     return stops
 
 
@@ -135,7 +135,7 @@ def _travel_times(position, stops, now):
 
 def pickup_eta(route, rows, hub_id, now):
     target_id = route["pickup_location_id"] if hub_id is None else hub_id
-    if target_id != route["pickup_location_id"] and not any(r["pickup_location_id"] == target_id for r in rows):
+    if target_id != route["pickup_location_id"] and not any(r["stop_hub_id"] == target_id for r in rows):
         raise NotFound("This route does not serve that pickup hub.")
 
     vehicle = public_position(route, now)

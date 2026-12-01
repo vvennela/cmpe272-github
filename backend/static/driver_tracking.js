@@ -38,6 +38,7 @@
 
   async function end(trip, message) {
     releaseDevice(trip);
+    start.disabled = true;
     stop.disabled = true;
     try {
       await post(trip, {action: 'stop'}, true);
@@ -98,23 +99,35 @@
     trip.timer = setInterval(() => navigator.geolocation.getCurrentPosition(received, failed, options), 30000);
   }
 
+  function selectedTrip() {
+    return {routeId: Number(route.value), shuttle: route.selectedOptions[0].dataset.shuttle,
+      started: new Date().toISOString(), watch: null, timer: null, latest: 0, pending: null,
+      sending: false, stopping: false};
+  }
+
   start.addEventListener('click', async () => {
-    if (current) return;
+    if (start.disabled) return;
     if (!navigator.geolocation) {
       status.textContent = 'GPS is unavailable. Use a location-enabled browser over HTTPS or localhost.';
       return;
     }
-    const trip = {routeId: Number(route.value), shuttle: route.selectedOptions[0].dataset.shuttle,
-      started: new Date().toISOString(), watch: null, timer: null, latest: 0, pending: null,
-      sending: false, stopping: false};
+    const trip = current || selectedTrip();
     start.disabled = true;
+    stop.disabled = true;
     route.disabled = true;
     current = trip;
     status.textContent = 'Starting GPS sharing…';
     try {
       await post(trip, {action: 'start'});
     } catch (error) {
-      if (current === trip) reset(error.message);
+      if (current !== trip || trip.stopping) return;
+      if ([400, 401, 403, 404, 409].includes(error.status)) {
+        reset(error.message);
+      } else {
+        start.disabled = false;
+        stop.disabled = false;
+        status.textContent = 'Could not confirm the trip started. Select Start sharing to retry or Stop sharing to cancel.';
+      }
       return;
     }
     if (trip.stopping) return;
