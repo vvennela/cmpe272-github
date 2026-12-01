@@ -11,16 +11,32 @@
 <a class="skip" href="#main">Skip to admin portal</a>
 {% include '_header.html' %}
 <main id="main">
-  <section class="intro" aria-labelledby="admin-title">
+  <section class="intro admin-intro" aria-labelledby="admin-title">
     <div>
       <p class="eyebrow">OPERATIONS CONTROL</p>
-      <h1 id="admin-title">Administration portal.</h1>
-      <p class="subtitle">Configure company destination, fleet, drivers, pickup locations, routes, and employees.</p>
+      <h1 id="admin-title">Administration portal</h1>
+      <p class="subtitle">Manage company destinations, fleet, routes, pickup locations, and riders.</p>
     </div>
     <div class="refresh-block">
       <button id="admin-refresh" disabled class="button secondary" type="button">↻ Refresh operations</button>
       <p id="admin-status" role="status" aria-live="polite">Loading operations…</p>
     </div>
+  </section>
+
+  <nav class="admin-nav" aria-label="Admin portal sections">
+    <a href="#fleet-planning">Fleet planning</a>
+    <a href="#monitoring-heading">Monitoring</a>
+    <a href="#company-heading">Company</a>
+    <a href="#location-heading">Locations</a>
+    <a href="#route-heading">Routes</a>
+    <a href="#employee-heading">Employees</a>
+  </nav>
+
+  <section class="admin-metrics" aria-label="Operations summary">
+    <article><span>Hubs</span><strong id="metric-hubs">—</strong><small>Active pickup locations</small></article>
+    <article><span>Shuttles</span><strong id="metric-shuttles">—</strong><small>Registered vehicles</small></article>
+    <article><span>Routes</span><strong id="metric-routes">—</strong><small>Configured schedules</small></article>
+    <article><span>Employees</span><strong id="metric-employees">—</strong><small>Account roster</small></article>
   </section>
 
   <section class="panel admin-section" aria-labelledby="fleet-heading" id="fleet-planning">

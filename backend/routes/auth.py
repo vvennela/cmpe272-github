@@ -254,30 +254,6 @@ def login():
     return signed_in(user)
 
 
-@auth.get("/admin")
-def admin_dashboard():
-    if not g.user:
-        return redirect(url_for("auth.login", next="/admin"))
-    if g.user.role != "ADMIN":
-        return render_template("admin.html", denied=True, summary=None), 403
-
-    users = db.session.execute(db.select(User).order_by(User.name, User.id)).scalars().all()
-    hub_count = db.session.execute(db.text("SELECT COUNT(*) FROM pickup_locations")).scalar_one()
-    route_count = db.session.execute(db.text("SELECT COUNT(*) FROM shuttle_routes")).scalar_one()
-    shuttle_count = db.session.execute(db.text("SELECT COUNT(*) FROM shuttles")).scalar_one()
-    assigned_count = db.session.execute(db.text("SELECT COUNT(*) FROM employees")).scalar_one()
-    summary = {
-        "users": len(users),
-        "admins": sum(user.role == "ADMIN" for user in users),
-        "employees": sum(user.role == "EMPLOYEE" for user in users),
-        "hubs": hub_count,
-        "routes": route_count,
-        "shuttles": shuttle_count,
-        "assigned": assigned_count,
-    }
-    return render_template("admin.html", denied=False, summary=summary, users=users)
-
-
 @auth.post("/logout")
 def logout():
     session.clear()

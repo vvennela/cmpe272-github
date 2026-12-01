@@ -6,9 +6,6 @@
   {% endif %}
   <div class="account-nav">
     {% if current_user %}
-    {% if current_user.role == 'ADMIN' %}
-    <a class="account-login" href="{{ url_for('auth.admin_dashboard') }}" {% if request.endpoint == 'admin_dashboard' %}aria-current="page"{% endif %}>Admin</a>
-    {% endif %}
     <span class="account-name">{{ current_user.name }}</span>
     <form method="post" action="{{ url_for('auth.logout') }}" class="logout-form" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

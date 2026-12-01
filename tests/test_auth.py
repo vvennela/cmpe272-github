@@ -205,21 +205,21 @@ class AccountTest(unittest.TestCase):
     def test_admin_dashboard_authorization(self):
         anonymous = self.client.get("/admin")
         self.assertEqual(anonymous.status_code, 302)
-        self.assertEqual(anonymous.location, "/login?next=/admin")
+        self.assertEqual(anonymous.location, "/login")
 
         self.signup()
         employee = self.client.get("/admin")
         self.assertEqual(employee.status_code, 403)
-        self.assertIn(b"Admin access required", employee.data)
+        self.assertIn(b"You do not have permission to access that page.", employee.data)
 
         with self.app.app_context():
             user = db.session.execute(db.select(User)).scalar_one()
             user.role = "ADMIN"
             for statement in (
-                "CREATE TABLE pickup_locations (id INTEGER)",
-                "CREATE TABLE shuttle_routes (id INTEGER)",
-                "CREATE TABLE shuttles (id INTEGER)",
-                "CREATE TABLE employees (id INTEGER)",
+                "CREATE TABLE IF NOT EXISTS pickup_locations (id INTEGER)",
+                "CREATE TABLE IF NOT EXISTS shuttle_routes (id INTEGER)",
+                "CREATE TABLE IF NOT EXISTS shuttles (id INTEGER)",
+                "CREATE TABLE IF NOT EXISTS employees (id INTEGER)",
             ):
                 db.session.execute(text(statement))
             db.session.commit()

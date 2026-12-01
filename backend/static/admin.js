@@ -257,6 +257,11 @@ import { initFleetPlanner } from "./fleet_planner.js";
       populateSelect($('route-origin'), activeLocs, (l) => `${l.name} (#${l.id})`);
       populateSelect($('route-destination'), activeLocs, (l) => `${l.name} (#${l.id})`, 'Use company / end stop');
 
+      $('metric-hubs').textContent = String(state.locations.filter((location) => location.isActive).length);
+      $('metric-shuttles').textContent = String(state.shuttles.filter((shuttle) => shuttle.isActive).length);
+      $('metric-routes').textContent = String(state.routes.filter((route) => route.isActive).length);
+      $('metric-employees').textContent = String(state.employees.length);
+
       renderMonitoring();
       renderShuttles();
       renderLocations();
