@@ -1,24 +1,13 @@
-from datetime import datetime, timedelta, timezone
-from math import ceil
+from datetime import datetime, timezone
 
 from flask import Blueprint, g
-from werkzeug.exceptions import Forbidden, HTTPException, NotFound
 
 from backend.routes import json_body
-from backend.routes.auth import login_required, verify_csrf
-from backend.models import Employee
-from backend.database import db
+from backend.routes.auth import login_required, require_csrf
 from backend.services import employee_service
-from backend.services.shuttle_tracking import get_pickup_eta, utc
-from backend.services.integrations.transit_adapter import estimate_segment
 
 
 employee_bp = Blueprint("employee", __name__, url_prefix="/api/employee")
-
-
-@employee_bp.errorhandler(HTTPException)
-def employee_api_error(error):
-    return {"error": error.description}, error.code
 
 
 @employee_bp.get("/profile")
@@ -30,46 +19,11 @@ def get_profile():
 @employee_bp.put("/home-address")
 @login_required
 def put_home_address():
-    if not verify_csrf():
-        raise Forbidden("Invalid or missing CSRF token.")
+    require_csrf()
     return employee_service.update_home_address(g.user, json_body())
 
 
 @employee_bp.get("/arrival-alert")
 @login_required
 def arrival_alert():
-    """Only the signed-in rider's assigned vehicle and pickup can generate an alert."""
-    emp = db.session.scalar(db.select(Employee).where(Employee.user_id == g.user.id))
-    route = emp.shuttle_route if emp else None
-    hub = emp.pickup_location if emp else None
-    if not route or not route.is_active or not hub or not hub.is_active:
-        return {"alert": None}
-    shuttle = route.shuttle
-    reported = utc(shuttle.last_updated_at)
-    now = datetime.now(timezone.utc)
-    if not shuttle.is_active or not reported or reported > now:
-        return {"alert": None}
-    alert = {"shuttle": shuttle.name or f"Shuttle {shuttle.id}", "hub": hub.name}
-    if shuttle.tracking_route_id is None:
-        # Position-only devices do not report a trip or stop progress.
-        if now - reported >= timedelta(minutes=5):
-            return {"alert": None}
-        minutes = estimate_segment(
-            "DRIVE", {"lat": shuttle.latitude, "lng": shuttle.longitude},
-            {"lat": hub.latitude, "lng": hub.longitude}, shuttle.name, hub.name,
-        ).duration_minutes
-    else:
-        try:
-            eta = get_pickup_eta(route.id, hub.id, now)
-        except NotFound:
-            return {"alert": None}
-        if eta["status"] == "arrived":
-            minutes = 0
-        elif eta["status"] == "live":
-            minutes = ceil((utc(eta["arrivalAt"]) - now).total_seconds() / 60)
-        else:
-            return {"alert": None}
-        reported = utc(eta["updatedAt"])
-    if minutes > 5:
-        return {"alert": None}
-    return {"alert": {**alert, "minutes": minutes, "reportedAt": reported.isoformat()}}
+    return {"alert": employee_service.arrival_alert(g.user, datetime.now(timezone.utc))}

@@ -97,13 +97,20 @@ import { initFleetPlanner } from "./fleet_planner.js";
         void runCardAction(posBtn, $('shuttle-status'), () =>
           api(`/api/admin/shuttles/${shuttle.id}/position`, { method: 'POST', body: JSON.stringify({ latitude: lat, longitude: lng }) }));
       });
+      // Shuttles with routes cannot be deleted, so deactivation must be reachable here.
+      const toggleBtn = el('button', shuttle.isActive ? 'Deactivate' : 'Activate', 'button secondary compact');
+      toggleBtn.type = 'button';
+      toggleBtn.addEventListener('click', () => {
+        void runCardAction(toggleBtn, $('shuttle-status'), () =>
+          api(`/api/admin/shuttles/${shuttle.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !shuttle.isActive }) }));
+      });
       const delBtn = el('button', 'Delete', 'button secondary compact');
       delBtn.type = 'button';
       delBtn.addEventListener('click', () => {
         void runCardAction(delBtn, $('shuttle-status'), () =>
           api(`/api/admin/shuttles/${shuttle.id}`, { method: 'DELETE' }));
       });
-      actions.append(posBtn, delBtn);
+      actions.append(posBtn, toggleBtn, delBtn);
       card.append(actions);
       list.append(card);
     });
@@ -190,12 +197,18 @@ import { initFleetPlanner } from "./fleet_planner.js";
         el('p', `Assigned hub: ${emp.pickupLocationName || 'None'} · Route: ${emp.shuttleRouteName || 'None'}`, 'muted'),
       );
       const row = el('div', null, 'admin-actions');
+      // Keep a current assignment selectable after its hub or route is deactivated;
+      // otherwise saving the other field would silently clear it.
       const hubSelect = document.createElement('select');
-      populateSelect(hubSelect, state.locations.filter((l) => l.isActive), (l) => l.name, 'No hub');
+      hubSelect.setAttribute('aria-label', `Pickup hub for ${emp.name}`);
+      populateSelect(hubSelect, state.locations.filter((l) => l.isActive || l.id === emp.pickupLocationId),
+        (l) => (l.isActive ? l.name : `${l.name} (inactive)`), 'No hub');
       if (emp.pickupLocationId) hubSelect.value = String(emp.pickupLocationId);
 
       const routeSelect = document.createElement('select');
-      populateSelect(routeSelect, state.routes.filter((r) => r.isActive), (r) => `${r.name} (${r.departureTime})`, 'No route');
+      routeSelect.setAttribute('aria-label', `Shuttle route for ${emp.name}`);
+      populateSelect(routeSelect, state.routes.filter((r) => r.isActive || r.id === emp.shuttleRouteId),
+        (r) => `${r.name} (${r.departureTime})${r.isActive ? '' : ' (inactive)'}`, 'No route');
       if (emp.shuttleRouteId) routeSelect.value = String(emp.shuttleRouteId);
 
       const saveBtn = el('button', 'Save assignment', 'button secondary compact');

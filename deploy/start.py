@@ -12,9 +12,11 @@ with psycopg2.connect(os.environ["DATABASE_URL"]) as connection:
         cur.execute("SELECT to_regclass('public.users')")
         if cur.fetchone()[0] is None:
             cur.execute(Path("database/schema.sql").read_text())
-        # Existing databases must have all required migrations applied.
-        cur.execute("SELECT seat_limit FROM shuttle_routes LIMIT 0")
-        cur.execute("SELECT plan_id FROM fleet_publications LIMIT 0")
+        # Existing databases must have every migration in database/migrations applied;
+        # probe the newest schema objects so a missing migration fails at startup.
+        cur.execute("SELECT plan_id FROM fleet_publications LIMIT 0")  # 004
+        cur.execute("SELECT seat_limit FROM shuttle_routes LIMIT 0")  # 005
+        cur.execute("SELECT tracking_route_id, last_stop_order FROM shuttles LIMIT 0")  # 006
 connection.close()
 # Choose the PostgreSQL driver installed by the application for SQLAlchemy.
 scheme, separator, address = os.environ["DATABASE_URL"].partition("://")

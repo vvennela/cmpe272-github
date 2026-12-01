@@ -8,8 +8,6 @@ The Admin portal's Fleet planning section compares morning services for a select
 
 Publishing creates the selected routes and stop times, replaces assignments for the selected employees, and clears their assignments if the chosen option lists them as unserved. Other employees retain their assignments. Retrying the same publication returns its original receipt.
 
-Existing databases need `database/migrations/004_fleet_publications.sql` and `database/migrations/005_fleet_seat_limit.sql` after the earlier migrations. Fresh databases use `database/schema.sql`.
-
 To run the fleet acceptance suite, install `backend/requirements.txt` and Python Playwright, install Chromium with `python -m playwright install chromium`, and set `FLEET_TEST_DATABASE_URL` to a PostgreSQL test database where the test user can create schemas. Run `python -m unittest discover -s tests -p 'test_fleet*.py' -v`. Each test creates and removes its own schema. An existing Chromium executable can be selected with `FLEET_CHROMIUM_EXECUTABLE`.
 
 ## Shuttle tracking
@@ -17,8 +15,11 @@ To run the fleet acceptance suite, install `backend/requirements.txt` and Python
 - An assigned driver opens **Share shuttle GPS**, selects a route and starts sharing from a device on the shuttle. Keep the page open and allow location access. Use HTTPS or localhost. Start at the first pickup and stop sharing at the end of the trip.
 - Riders select a pickup hub to see its shuttle arrivals. The map checks positions every 10 seconds. A fix is stale after two minutes. A stale or unavailable fix has no arrival estimate.
 - Arrival estimates include the remaining scheduled stops, boarding time and scheduled departure holds. If Google Routes is unavailable, the dashboard labels the distance estimate.
-- Existing databases need `database/migrations/006_shuttle_tracking.sql`. Fresh databases use `database/schema.sql`.
 - Run `python tests/test_shuttle_tracking_browser.py` with the PostgreSQL and Chromium setup below. Set `TRACKING_DEPLOY_BASE_URL` to also check a running deployment with an active route.
+
+## Database setup
+
+Fresh databases use `database/schema.sql`, which already includes every schema change from the migrations. Existing databases apply each file in `database/migrations/` in numeric order (`001` through `007`); every migration is idempotent, so re-running one is safe. The deploy start script refuses to serve a database that is missing migrations `004`–`006`. `007_hub_parking_bike_info.sql` only fills sample-hub notes and is optional.
 
 ## Rider directions checks
 
@@ -52,12 +53,13 @@ Install the backend requirements and Python Playwright, then run `python -m play
 
 ## Implemented backend features still needing dashboard controls
 
-- [ ] Add nearby parking, transit, cafe and restaurant results.
+- [x] Nearby parking, transit, cafe and restaurant results on the rider dashboard.
+
 - [ ] Add scheduled versus optimized route comparison.
 
 ## Setup and verification still needed
 
-- [ ] Each teammate: apply migrations `002_user_email.sql` and `003_core_enhancements.sql`, set private `SESSION_SECRET` in ignored `.env.local`, then rebuild/recreate the API.
+- [ ] Each teammate: apply any missing migrations (see Database setup), set private `SESSION_SECRET` in ignored `.env.local`, then rebuild/recreate the API.
 - [ ] Before public deployment: HTTPS/secure cookies and shared rate-limit storage.
 
 - [x] Server Routes/Places key configured and address/directions requests verified on Pradeep’s Mac.

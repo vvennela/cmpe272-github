@@ -206,3 +206,123 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
             self.assertEqual(geocoded.status_code, 201)
             self.assertAlmostEqual(geocoded.json["location"]["latitude"], 37.7929, places=4)
             mock_geo.assert_called_once()
+
+
+class AssignmentInvariantTest(unittest.TestCase):
+    """Admin edits must not leave routes, riders, or tracking in hidden inconsistent states."""
+
+    setUp = AdminAndEmployeeApiTest.setUp
+    cleanup = AdminAndEmployeeApiTest.cleanup
+    login_as = AdminAndEmployeeApiTest.login_as
+
+    def network(self, headers):
+        hub = self.client.post("/api/admin/locations", json={"type": "BART", "name": "Hub A", "address": "1 A St", "latitude": 37.4, "longitude": -122.0}, headers=headers).json["location"]
+        hub_b = self.client.post("/api/admin/locations", json={"type": "BUS_STOP", "name": "Hub B", "address": "2 B St", "latitude": 37.41, "longitude": -122.01}, headers=headers).json["location"]
+        shuttle = self.client.post("/api/admin/shuttles", json={"name": "S1", "capacity": 4, "latitude": 37.4, "longitude": -122.0}, headers=headers).json["shuttle"]
+        route = self.client.post("/api/admin/routes", json={
+            "name": "  ", "shuttleId": shuttle["id"], "driverUserId": self.driver_id, "pickupLocationId": hub["id"],
+            "departureTime": "07:00", "arrivalTime": "07:30",
+        }, headers=headers)
+        self.assertEqual(route.status_code, 201)
+        return hub, hub_b, shuttle, route.json["route"]
+
+    def test_route_name_is_normalized_and_stops_are_unique(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        hub, hub_b, _, route = self.network(headers)
+        self.assertEqual(route["name"], f"Route {route['id']}")
+        url = f"/api/admin/routes/{route['id']}"
+        for stops in ([{"pickupLocationId": hub["id"]}],
+                      [{"pickupLocationId": hub_b["id"]}, {"pickupLocationId": hub_b["id"]}]):
+            self.assertEqual(self.client.patch(url, json={"stops": stops}, headers=headers).status_code, 400)
+        self.assertEqual(self.client.patch(url, json={"isActive": "no"}, headers=headers).status_code, 400)
+        self.assertEqual(self.client.patch(url, json={"name": 7}, headers=headers).status_code, 400)
+
+    def test_driver_role_and_rider_assignment_stay_consistent(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        hub, _, _, route = self.network(headers)
+        driver_url = f"/api/admin/employees/{self.driver_id}"
+        self.assertEqual(self.client.patch(driver_url, json={"role": "ADMIN"}, headers=headers).status_code, 400)
+        self.assertEqual(self.client.patch(driver_url, json={"role": "EMPLOYEE"}, headers=headers).status_code, 409)
+        self.assertEqual(self.client.patch(driver_url, json={"isActive": False}, headers=headers).status_code, 409)
+
+        emp_url = f"/api/admin/employees/{self.emp_id}"
+        assigned = self.client.patch(emp_url, json={"pickupLocationId": hub["id"], "shuttleRouteId": route["id"]}, headers=headers)
+        self.assertEqual(assigned.status_code, 200)
+        promoted = self.client.patch(emp_url, json={"role": "DRIVER"}, headers=headers)
+        self.assertEqual(promoted.status_code, 200)
+        self.assertIsNone(promoted.json["employee"]["shuttleRouteId"])
+        self.assertEqual(self.client.get("/api/admin/monitoring").json["routes"][0]["assignedRiders"], 0)
+        self.assertEqual(self.client.patch(emp_url, json={"shuttleRouteId": route["id"]}, headers=headers).status_code, 400)
+
+    def test_existing_assignment_survives_route_deactivation(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        hub, hub_b, _, route = self.network(headers)
+        emp_url = f"/api/admin/employees/{self.emp_id}"
+        self.client.patch(emp_url, json={"pickupLocationId": hub["id"], "shuttleRouteId": route["id"]}, headers=headers)
+        self.client.patch(f"/api/admin/routes/{route['id']}", json={"isActive": False}, headers=headers)
+        kept = self.client.patch(emp_url, json={"pickupLocationId": hub_b["id"], "shuttleRouteId": route["id"]}, headers=headers)
+        self.assertEqual(kept.status_code, 200)
+        self.assertEqual(kept.json["employee"]["shuttleRouteId"], route["id"])
+
+        emp_headers = {"X-CSRF-Token": self.login_as("eva@example.com", "Employee long passphrase!")}
+        profile = self.client.get("/api/employee/profile", headers=emp_headers).json
+        self.assertFalse(profile["assignedRoute"]["isActive"])
+
+    def test_failed_geocode_clears_previous_home_coordinates(self):
+        headers = {"X-CSRF-Token": self.login_as("eva@example.com", "Employee long passphrase!")}
+        self.client.put("/api/employee/home-address", json={"address": "Old", "latitude": 37.3, "longitude": -121.9}, headers=headers)
+        with patch("backend.services.google_maps.geocode_address", return_value=None):
+            moved = self.client.put("/api/employee/home-address", json={"address": "New place"}, headers=headers)
+        self.assertEqual(moved.status_code, 200)
+        self.assertIsNone(moved.json["home"]["latitude"])
+        self.assertIn("warning", moved.json)
+
+    def test_login_matches_mixed_case_stored_email(self):
+        with self.app.app_context():
+            db.session.get(User, self.emp_id).email = "Eva@Example.com"
+            db.session.commit()
+        self.login_as("eva@example.com", "Employee long passphrase!")
+
+    def test_deleting_tracked_route_clears_trip_progress(self):
+        from backend.models import Shuttle
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        _, _, shuttle, route = self.network(headers)
+        with self.app.app_context():
+            vehicle = db.session.get(Shuttle, shuttle["id"])
+            vehicle.tracking_route_id, vehicle.last_stop_order = route["id"], 0
+            db.session.commit()
+        self.assertEqual(self.client.delete(f"/api/admin/routes/{route['id']}", headers=headers).status_code, 200)
+        with self.app.app_context():
+            vehicle = db.session.get(Shuttle, shuttle["id"])
+            self.assertIsNone(vehicle.tracking_route_id)
+            self.assertIsNone(vehicle.last_stop_order)
+
+    def test_api_errors_are_json_everywhere(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        missing = self.client.get("/api/admin/does-not-exist")
+        self.assertEqual(missing.status_code, 404)
+        self.assertIn("error", missing.json)
+        self.assertEqual(self.client.get("/api/employee/nope").json.keys(), {"error"})
+        self.assertEqual(self.client.patch(f"/api/admin/employees/{self.emp_id}", json={}).status_code, 403)
+        too_long = self.client.post("/api/admin/locations", json={
+            "type": "BART", "name": "x" * 256, "address": "1 A St", "latitude": 37.4, "longitude": -122.0,
+        }, headers=headers)
+        self.assertEqual(too_long.status_code, 400)
+        self.assertIn("255", too_long.json["error"])
+        self.assertEqual(self.client.post("/api/admin/shuttles", json={
+            "name": 5, "capacity": 4, "latitude": 37.4, "longitude": -122.0,
+        }, headers=headers).status_code, 400)
+
+    def test_driver_with_routes_cannot_be_deleted(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        self.network(headers)
+        self.assertEqual(self.client.get(f"/api/admin/employees/{self.driver_id}").json["employee"]["role"], "DRIVER")
+        self.assertEqual(self.client.delete(f"/api/admin/employees/{self.driver_id}", headers=headers).status_code, 409)
+        self.assertEqual(self.client.delete(f"/api/admin/employees/{self.admin_id}", headers=headers).status_code, 404)
+
+    def test_employee_search_filters_roster(self):
+        self.login_as("admin@example.com", "Admin long passphrase!")
+        found = self.client.get("/api/admin/employees?q=Eva")
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual([e["name"] for e in found.json["employees"]], ["Eva Employee"])
+        self.assertEqual(self.client.get("/api/admin/employees?q=nobody").json["employees"], [])

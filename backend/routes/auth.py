@@ -3,7 +3,6 @@ from functools import wraps
 import hmac
 import secrets
 
-from email_validator import EmailNotValidError, validate_email
 from flask import (
     Blueprint, current_app, g, jsonify, redirect, render_template, request,
     session, url_for,
@@ -11,10 +10,15 @@ from flask import (
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from werkzeug.exceptions import Forbidden
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend.database import db
-from backend.models import Employee, User
+from backend.models import User
+from backend.repositories import user_repository
+from backend.services.validation import (
+    ADDRESS_MAX, EMAIL_MAX, NAME_MAX, PASSWORD_MAX, PASSWORD_MIN, clean_text, normalize_email, valid_password,
+)
 
 
 auth = Blueprint("auth", __name__)
@@ -50,6 +54,12 @@ def verify_csrf():
         if isinstance(body, dict) and isinstance(body.get("csrf_token"), str):
             supplied = body["csrf_token"]
     return bool(expected) and hmac.compare_digest(supplied.encode(), expected.encode())
+
+
+def require_csrf():
+    """Reject a state-changing API request that lacks this session's CSRF token."""
+    if not verify_csrf():
+        raise Forbidden("Invalid or missing CSRF token.")
 
 
 def login_required(view):
@@ -98,7 +108,7 @@ def account_page(mode, errors=None, message=None, status=200):
     if request.method == "POST" and wants_json():
         return jsonify(error=message or "Check the highlighted fields.", errors=errors), status
     values = {key: request.form.get(key, "")[:limit] for key, limit in
-              (("name", 100), ("email", 254), ("address", 500))}
+              (("name", NAME_MAX), ("email", EMAIL_MAX), ("address", ADDRESS_MAX))}
     return render_template("account.html", mode=mode, errors=errors,
                            message=message, values=values), status
 
@@ -186,45 +196,31 @@ def signup():
     if request.method == "GET":
         return account_page("signup")
     errors = {}
-    name = request.form.get("name", "").strip()
-    address = request.form.get("address", "").strip()
-    if not name or len(name) > 100:
-        errors["name"] = "Enter your name using 100 characters or fewer."
-    if not address or len(address) > 500:
-        errors["address"] = "Enter your address using 500 characters or fewer."
+    name = clean_text(request.form.get("name"), NAME_MAX)
+    address = clean_text(request.form.get("address"), ADDRESS_MAX)
+    if name is None:
+        errors["name"] = f"Enter your name using {NAME_MAX} characters or fewer."
+    if address is None:
+        errors["address"] = f"Enter your address using {ADDRESS_MAX} characters or fewer."
     try:
         email = normalize_email(request.form.get("email", ""))
     except ValueError:
         email = None
         errors["email"] = "Enter a valid email address."
     password = request.form.get("password", "")
-    if not 15 <= len(password) <= 128:
-        errors["password"] = "Use a password between 15 and 128 characters."
+    if not valid_password(password):
+        errors["password"] = f"Use a password between {PASSWORD_MIN} and {PASSWORD_MAX} characters."
     if password != request.form.get("confirm_password", ""):
         errors["confirm_password"] = "The passwords must match."
     if errors:
         return account_page("signup", errors=errors, status=400)
-    user = User(name=name, address=address, email=email, role="EMPLOYEE")
-    user.set_password(password)
-    db.session.add(user)
     try:
-        db.session.flush()
-        db.session.add(Employee(user_id=user.id))
+        user = user_repository.create_employee_account(name=name, address=address, email=email, password=password)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
         return account_page("signup", errors={"email": "This email cannot be registered. Try logging in instead."}, status=409)
     return signed_in(user)
-
-
-def normalize_email(value):
-    if not value or len(value) > 254:
-        raise ValueError("Invalid email")
-    try:
-        result = validate_email(value.strip(), check_deliverability=False, allow_smtputf8=False)
-        return result.ascii_email.lower()
-    except EmailNotValidError as error:
-        raise ValueError("Invalid email") from error
 
 
 @auth.route("/login", methods=["GET", "POST"])
@@ -239,8 +235,9 @@ def login():
         email = normalize_email(request.form.get("email", ""))
     except ValueError:
         email = None
-    user = db.session.execute(db.select(User).filter_by(email=email)).scalar_one_or_none() if email else None
-    if not password or len(password) > 128:
+    # Matches the case-insensitive unique index; older rows may store mixed-case email.
+    user = user_repository.get_by_email(email)
+    if not password or len(password) > PASSWORD_MAX:
         valid = False
     elif user:
         valid = user.check_password(password)

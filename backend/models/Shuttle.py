@@ -18,7 +18,7 @@ class Shuttle(db.Model):
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     last_updated_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
-    tracking_route_id = db.Column(db.BigInteger, db.ForeignKey(
+    tracking_route_id = db.Column(db.BigInteger().with_variant(db.Integer, "sqlite"), db.ForeignKey(
         "shuttle_routes.id", name="shuttles_tracking_route_fk", ondelete="SET NULL", use_alter=True,
     ))
     tracking_started_at = db.Column(db.DateTime(timezone=True))
@@ -30,3 +30,7 @@ class Shuttle(db.Model):
         db.CheckConstraint("latitude BETWEEN -90 AND 90", name="shuttles_lat_range"),
         db.CheckConstraint("longitude BETWEEN -180 AND 180", name="shuttles_lng_range"),
     )
+
+    @property
+    def display_name(self):
+        return self.name or f"Shuttle {self.id}"

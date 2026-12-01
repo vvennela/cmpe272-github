@@ -1159,6 +1159,9 @@
           assignBox.append(text('p', `Expected office arrival: ${time(route.arrivalTime)}${route.destinationName ? ' · ' + route.destinationName : ''}`));
           assignBox.append(text('p', `${route.availableSeats} seats available`));
         }
+        if (profile.assignedRoute?.isActive === false || profile.assignedHub?.isActive === false) {
+          assignBox.append(text('p', 'This assignment is currently suspended by your administrator. Check back or plan another commute.', 'field-error'));
+        }
       } else {
         assignBox.append(text('p', 'No shuttle route assigned yet. Explore nearby pickup hubs below or plan a commute.'));
       }

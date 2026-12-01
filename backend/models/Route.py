@@ -1,6 +1,11 @@
 from backend.database import db
 
 
+def effective_seats(physical_capacity, seat_limit):
+    """Seats a route may sell: the vehicle's capacity, optionally lowered by a route seat limit."""
+    return physical_capacity if seat_limit is None else min(physical_capacity, seat_limit)
+
+
 class ShuttleRoute(db.Model):
     """Scheduled company shuttle route connecting a starting hub to a destination and stops."""
 
@@ -45,9 +50,12 @@ class ShuttleRoute(db.Model):
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 
     @property
+    def display_name(self):
+        return self.name or f"Route {self.id}"
+
+    @property
     def effective_capacity(self):
-        physical = self.shuttle.capacity if self.shuttle else 0
-        return min(physical, self.seat_limit) if self.seat_limit is not None else physical
+        return effective_seats(self.shuttle.capacity if self.shuttle else 0, self.seat_limit)
 
 
 class RouteStop(db.Model):

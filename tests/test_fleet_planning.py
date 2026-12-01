@@ -5,7 +5,6 @@ from threading import Barrier
 import unittest
 
 from sqlalchemy import func, text
-from sqlalchemy.exc import IntegrityError
 
 from backend.app import create_app
 from backend.database import db
@@ -153,8 +152,9 @@ class FleetPlanningIntegrationTest(unittest.TestCase):
         with self.app.app_context(), db.engine.begin() as conn:
             # Force failure at the final insert after route creation and rider assignments.
             conn.execute(text("ALTER TABLE fleet_publications ADD CONSTRAINT fail_test CHECK (false)"))
-        with self.assertRaises(IntegrityError):
-            self.post("publish", {**self.payload, "planId": plan["id"]})
+        failed = self.post("publish", {**self.payload, "planId": plan["id"]})
+        self.assertEqual(failed.status_code, 503)
+        self.assertIn("error", failed.json)
         self.assertEqual(self.count(ShuttleRoute), 1)
         with self.app.app_context():
             self.assertEqual(db.session.scalar(text("SELECT count(*) FROM route_stops")), 0)

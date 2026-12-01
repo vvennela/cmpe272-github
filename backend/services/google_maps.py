@@ -3,6 +3,9 @@ from http.client import HTTPException, HTTPSConnection
 
 from flask import current_app
 from werkzeug.exceptions import BadGateway, GatewayTimeout, ServiceUnavailable
+from werkzeug.exceptions import HTTPException as UpstreamError
+
+from backend.services.geo import parse_lat_lng
 
 
 ROUTE_FIELDS = "routes.duration,routes.distanceMeters,routes.polyline,routes.viewport,routes.warnings"
@@ -120,6 +123,24 @@ def geocode_address(address):
         "lng": longitude,
         "formattedAddress": places[0].get("formattedAddress") or address,
     }
+
+
+def resolve_coordinates(address, lat_raw, lng_raw):
+    """Prefer supplied coordinates; otherwise geocode when a server key is configured.
+
+    Returns (lat, lng), or (None, None) when no location could be determined.
+    Raises ValueError for malformed or out-of-range coordinates.
+    """
+    lat, lng = parse_lat_lng(lat_raw, lng_raw, required=False)
+    if lat is not None:
+        return lat, lng
+    if not current_app.config.get("GOOGLE_MAPS_API_KEY"):
+        return None, None
+    try:
+        geo = geocode_address(address)
+    except (UpstreamError, ValueError):
+        geo = None
+    return (geo["lat"], geo["lng"]) if geo else (None, None)
 
 
 def nearby_places(center, category):

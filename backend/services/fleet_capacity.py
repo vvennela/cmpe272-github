@@ -20,6 +20,13 @@ def lock_fleet_writes(*, shared=False):
         db.session.execute(text("UPDATE shuttles SET capacity = capacity WHERE 0"))
 
 
+def seat_summary(route):
+    """Capacity fields every route payload reports, computed one way everywhere."""
+    capacity = route.effective_capacity
+    riders = len(route.employees)
+    return {"capacity": capacity, "assignedRiders": riders, "availableSeats": max(0, capacity - riders)}
+
+
 def check_assignment_capacity(route, employee):
     """A repeat assignment to the same route doesn't consume another seat."""
     if employee.shuttle_route_id == route.id:

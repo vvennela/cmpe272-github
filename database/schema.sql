@@ -87,7 +87,8 @@ CREATE TABLE route_stops (
     departure_time TIME,
     UNIQUE (shuttle_route_id, stop_order)
 );
-CREATE TABLE IF NOT EXISTS fleet_publications (
+
+CREATE TABLE fleet_publications (
     plan_id VARCHAR(64) PRIMARY KEY,
     settings_hash VARCHAR(64) NOT NULL,
     result JSON NOT NULL

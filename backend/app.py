@@ -5,7 +5,8 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from dotenv import load_dotenv
-from flask import Flask, g, render_template
+from flask import Flask, g, render_template, request
+from werkzeug.exceptions import HTTPException, ServiceUnavailable
 
 from backend.database import database_url, db
 from backend.routes.admin import admin_bp
@@ -13,6 +14,28 @@ from backend.routes.auth import auth, limiter
 from backend.routes.commute import commute_bp
 from backend.routes.employee import employee_bp
 from backend.routes.maps import maps_api
+
+
+def _is_api_request():
+    return request.path.startswith("/api/")
+
+
+def register_api_errors(app):
+    """Every /api/ endpoint reports failures as {"error": message}; pages keep HTML errors."""
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        if error.code is None or error.code < 400 or not _is_api_request():
+            return error
+        return {"error": error.description}, error.code
+
+    @app.errorhandler(SQLAlchemyError)
+    def database_error(error):
+        db.session.rollback()
+        app.logger.error("Database request failed (%s)", type(error).__name__)
+        if not _is_api_request():
+            return ServiceUnavailable()
+        return {"error": "Shuttle data is unavailable. Check the database connection and schema."}, 503
 
 
 def create_app(config=None):
@@ -42,6 +65,8 @@ def create_app(config=None):
     app.register_blueprint(admin_bp)
     app.register_blueprint(employee_bp)
     app.register_blueprint(commute_bp)
+
+    register_api_errors(app)
 
     @app.get("/")
     def dashboard():

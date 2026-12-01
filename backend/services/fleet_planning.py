@@ -13,6 +13,7 @@ from backend.models.FleetPublication import FleetPublication
 from backend.repositories import route_repository
 from backend.services.fleet_capacity import daily_intervals, lock_fleet_writes
 from backend.services.fleet_optimizer import FleetOptimizer
+from backend.services.validation import is_db_id
 
 
 def _digest(data):
@@ -24,7 +25,7 @@ def _ids(data, key):
     values = data.get(key)
     if not isinstance(values, list) or not values:
         raise BadRequest(f"Select at least one item for {key}.")
-    if any(type(value) is not int or not 0 < value < 2**63 for value in values):
+    if not all(is_db_id(value) for value in values):
         raise BadRequest(f"Invalid identifier in {key}.")
     if len(values) != len(set(values)):
         raise BadRequest(f"Duplicate identifier in {key}.")
@@ -63,7 +64,7 @@ def settings(data):
     if type(walk) is not int or not 1 <= walk <= 1440:
         raise BadRequest("Walking limit must be between 1 and 1440 minutes.")
     office = data.get("destinationId")
-    if office is not None and (type(office) is not int or not 0 < office < 2**63):
+    if office is not None and not is_db_id(office):
         raise BadRequest("Select a valid office.")
     return {"employeeIds": roster, "shuttleIds": fleet, "destinationId": office,
             "startMinute": start, "endMinute": end, "deadlines": deadlines,
@@ -95,7 +96,7 @@ def inputs():
                                 .order_by(PickupLocation.name, PickupLocation.id))
     company = db.session.get(Company, 1)
     return {"employees": [{"id": p.id, "name": p.name} for p in people],
-            "shuttles": [{"id": s.id, "name": s.name or f"Shuttle {s.id}", "capacity": s.capacity}
+            "shuttles": [{"id": s.id, "name": s.display_name, "capacity": s.capacity}
                          for s in vehicles],
             "destinations": [{"id": p.id, "name": p.name} for p in offices],
             "company": {"name": company.name} if company and _position(company) else None}
@@ -147,7 +148,7 @@ def _selected_vehicles(cfg):
         limit = cfg["seatLimits"].get(str(s.id), s.capacity)
         if limit > s.capacity:
             raise BadRequest("Available seats cannot exceed the shuttle's physical capacity.")
-        vehicles.append({"id": s.id, "name": s.name or f"Shuttle {s.id}", "limit": limit,
+        vehicles.append({"id": s.id, "name": s.display_name, "limit": limit,
                          "capacity": s.capacity, "busy": busy[s.id]})
     return vehicles
 

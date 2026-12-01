@@ -1,8 +1,7 @@
 from datetime import datetime, timezone
 
-from flask import Blueprint, current_app, request
+from flask import Blueprint, request
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 
 from werkzeug.exceptions import BadGateway, BadRequest, HTTPException, NotFound, UnprocessableEntity
 
@@ -24,13 +23,6 @@ def point(row):
     return {"lat": float(row["latitude"]), "lng": float(row["longitude"])}
 
 
-@maps_api.errorhandler(SQLAlchemyError)
-def data_unavailable(error):
-    db.session.rollback()
-    current_app.logger.error("Map database read failed (%s)", type(error).__name__)
-    return {"error": "Shuttle data is unavailable. Check the database connection and schema."}, 503
-
-
 @maps_api.get("/network")
 def network():
     hubs = [
@@ -47,6 +39,7 @@ def network():
     routes = {}
     for row in route_rows("""
         SELECT r.id, r.shuttle_id, r.pickup_location_id, r.departure_time, r.arrival_time,
+               -- Same rule as models.Route.effective_seats: a NULL seat_limit keeps full capacity.
                CASE WHEN r.seat_limit < s.capacity THEN r.seat_limit ELSE s.capacity END AS capacity,
                (SELECT COUNT(*) FROM employees e WHERE e.shuttle_route_id = r.id) AS riders,
                t.id AS stop_id, t.name, t.latitude, t.longitude, t.pickup_location_id AS stop_hub_id,
@@ -87,11 +80,6 @@ def shuttles():
     """)
     now = datetime.now(timezone.utc)
     return {"shuttles": [shuttle_tracking.public_position(row, now) for row in vehicles]}, 200, {"Cache-Control": "no-store"}
-
-
-@maps_api.errorhandler(HTTPException)
-def api_error(error):
-    return {"error": error.description}, error.code
 
 
 def coordinates(value):

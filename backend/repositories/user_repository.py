@@ -52,3 +52,12 @@ def create_user(*, name, address, email=None, password=None, role="EMPLOYEE", la
     db.session.add(user)
     db.session.flush()
     return user
+
+
+def create_employee_account(*, name, address, email, password, latitude=None, longitude=None):
+    """Create an EMPLOYEE user with its (unassigned) employee record; callers commit or roll back."""
+    user = create_user(name=name, address=address, email=email, password=password,
+                       role="EMPLOYEE", latitude=latitude, longitude=longitude)
+    db.session.add(Employee(user_id=user.id))
+    db.session.flush()
+    return user

@@ -1,12 +1,11 @@
 from datetime import time
 
-from email_validator import EmailNotValidError, validate_email
-from flask import current_app
 from sqlalchemy.exc import IntegrityError
-from werkzeug.exceptions import BadRequest, Conflict, HTTPException, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, NotFound
 
 from backend.database import db
-from backend.models import Employee, User
+from backend.models import User
+from backend.models.Route import effective_seats
 from backend.repositories import (
     company_repository,
     employee_repository,
@@ -18,13 +17,32 @@ from backend.repositories import (
 from backend.services import google_maps, gps_tracking
 from backend.services.fleet_capacity import check_route_schedule, check_shuttle_capacity, lock_fleet_writes
 from backend.services.geo import parse_lat_lng
+from backend.services.serializers import (
+    serialize_company,
+    serialize_employee_user,
+    serialize_location,
+    serialize_route,
+    serialize_shuttle,
+)
+from backend.services.validation import (
+    ADDRESS_MAX,
+    NAME_MAX,
+    PASSWORD_MAX,
+    PASSWORD_MIN,
+    LABEL_MAX,
+    boolean,
+    normalize_email,
+    optional_text,
+    parse_id as _parse_id,
+    required_text,
+    valid_password,
+)
 
+NOTES_MAX = 1000
 
-def _parse_id(value, field_name):
-    """Validate an integer database identifier before querying."""
-    if type(value) is not int or not 0 < value < 2**63:
-        raise BadRequest(f"{field_name} must be a positive integer.")
-    return value
+# Accounts the admin employee APIs manage; ADMIN accounts are out of scope.
+MANAGED_ROLES = ("EMPLOYEE", "DRIVER")
+LOCATION_TYPES = ("COMPANY", "BART", "BUS_STOP")
 
 
 def _parse_time(value, field_name):
@@ -43,124 +61,13 @@ def _parse_time(value, field_name):
 
 
 def _resolve_coords(address, lat_raw, lng_raw, *, required=True):
-    """Use supplied coordinates directly or geocode only when a provider key is configured."""
     try:
-        lat, lng = parse_lat_lng(lat_raw, lng_raw, required=False)
+        lat, lng = google_maps.resolve_coordinates(address, lat_raw, lng_raw)
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
-    if lat is not None and lng is not None:
-        return lat, lng
-    # Only call Google geocoding when GOOGLE_MAPS_API_KEY is configured.
-    if current_app.config.get("GOOGLE_MAPS_API_KEY"):
-        try:
-            geo = google_maps.geocode_address(address)
-        except (HTTPException, ValueError):
-            geo = None
-        if geo:
-            return geo["lat"], geo["lng"]
-    if required:
+    if lat is None and required:
         raise BadRequest("Click the map to select the pickup location or enter valid latitude and longitude.")
-    return None, None
-
-
-def serialize_company(company):
-    if company is None:
-        return None
-    return {
-        "id": company.id,
-        "name": company.name,
-        "address": company.address,
-        "latitude": float(company.latitude) if company.latitude is not None else None,
-        "longitude": float(company.longitude) if company.longitude is not None else None,
-    }
-
-
-def serialize_location(location):
-    return {
-        "id": location.id,
-        "type": location.type,
-        "name": location.name,
-        "address": location.address,
-        "latitude": float(location.latitude),
-        "longitude": float(location.longitude),
-        "parkingNotes": location.parking_notes,
-        "bikeParkingNotes": location.bike_parking_notes,
-        "isActive": bool(location.is_active),
-    }
-
-
-def serialize_shuttle(shuttle):
-    return {
-        "id": shuttle.id,
-        "name": shuttle.name or f"Shuttle {shuttle.id}",
-        "capacity": shuttle.capacity,
-        "latitude": float(shuttle.latitude),
-        "longitude": float(shuttle.longitude),
-        "isActive": bool(shuttle.is_active),
-        "lastUpdatedAt": shuttle.last_updated_at.isoformat() if shuttle.last_updated_at else None,
-        "routeIds": [route.id for route in shuttle.routes],
-    }
-
-
-def serialize_route(route):
-    assigned_riders = len(route.employees)
-    capacity = route.effective_capacity
-    return {
-        "id": route.id,
-        "name": route.name or f"Route {route.id}",
-        "shuttleId": route.shuttle_id,
-        "shuttleName": (route.shuttle.name or f"Shuttle {route.shuttle.id}") if route.shuttle else None,
-        "capacity": capacity,
-        "assignedRiders": assigned_riders,
-        "availableSeats": max(0, capacity - assigned_riders),
-        "driverUserId": route.driver_user_id,
-        "driverName": route.driver.name if route.driver else None,
-        "pickupLocationId": route.pickup_location_id,
-        "pickupLocationName": route.pickup_location.name if route.pickup_location else None,
-        "destinationLocationId": route.destination_location_id,
-        "destinationLocationName": route.destination_location.name if route.destination_location else None,
-        "departureTime": route.departure_time.strftime("%H:%M"),
-        "arrivalTime": route.arrival_time.strftime("%H:%M"),
-        "routeType": route.route_type,
-        "isActive": bool(route.is_active),
-        "stops": [
-            {
-                "id": stop.id,
-                "pickupLocationId": stop.pickup_location_id,
-                "name": stop.name,
-                "address": stop.address,
-                "latitude": float(stop.latitude),
-                "longitude": float(stop.longitude),
-                "stopOrder": stop.stop_order,
-                "arrivalTime": stop.arrival_time.strftime("%H:%M") if stop.arrival_time else None,
-                "departureTime": stop.departure_time.strftime("%H:%M") if stop.departure_time else None,
-            }
-            for stop in route.stops
-        ],
-    }
-
-
-def serialize_employee_user(user):
-    emp = user.employee
-    return {
-        "userId": user.id,
-        "employeeId": emp.id if emp else None,
-        "name": user.name,
-        "email": user.email,
-        "address": user.address,
-        "latitude": float(user.latitude) if user.latitude is not None else None,
-        "longitude": float(user.longitude) if user.longitude is not None else None,
-        "role": user.role,
-        "isActive": bool(user.is_active),
-        "pickupLocationId": emp.pickup_location_id if emp else None,
-        "pickupLocationName": emp.pickup_location.name if (emp and emp.pickup_location) else None,
-        "shuttleRouteId": emp.shuttle_route_id if emp else None,
-        "shuttleRouteName": (
-            (emp.shuttle_route.name or f"Route {emp.shuttle_route.id}")
-            if (emp and emp.shuttle_route)
-            else None
-        ),
-    }
+    return lat, lng
 
 
 def get_company():
@@ -169,12 +76,8 @@ def get_company():
 
 def update_company(data):
     lock_fleet_writes()
-    name = (data.get("name") or "").strip()
-    address = (data.get("address") or "").strip()
-    if not name or len(name) > 255:
-        raise BadRequest("Company name is required (255 characters or fewer).")
-    if not address or len(address) > 500:
-        raise BadRequest("Company address is required (500 characters or fewer).")
+    name = required_text(data, "name", LABEL_MAX, "Company name")
+    address = required_text(data, "address", ADDRESS_MAX, "Company address")
     lat, lng = _resolve_coords(address, data.get("latitude"), data.get("longitude"), required=False)
     company = company_repository.upsert_company(name=name, address=address, latitude=lat, longitude=lng)
     db.session.commit()
@@ -191,48 +94,23 @@ def list_employees(search=None):
 
 
 def create_employee(data):
-    name = data.get("name")
-    address = data.get("address")
-    email_raw = data.get("email")
-    password = data.get("password")
-    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
-        raise BadRequest("Name must be 1 to 100 characters.")
-    if not isinstance(address, str) or not address.strip() or len(address.strip()) > 500:
-        raise BadRequest("Address must be 1 to 500 characters.")
-    if not isinstance(email_raw, str) or not email_raw.strip() or len(email_raw.strip()) > 254:
-        raise BadRequest("Enter a valid email address.")
+    name = required_text(data, "name", NAME_MAX, "Name")
+    address = required_text(data, "address", ADDRESS_MAX, "Address")
     try:
-        email = validate_email(
-            email_raw.strip(), check_deliverability=False, allow_smtputf8=False
-        ).ascii_email.lower()
-    except EmailNotValidError as exc:
+        email = normalize_email(data.get("email"))
+    except ValueError as exc:
         raise BadRequest("Enter a valid email address.") from exc
-    if not isinstance(password, str) or not 15 <= len(password) <= 128:
-        raise BadRequest("Password must be between 15 and 128 characters.")
+    password = data.get("password")
+    if not valid_password(password):
+        raise BadRequest(f"Password must be between {PASSWORD_MIN} and {PASSWORD_MAX} characters.")
     if user_repository.get_by_email(email) is not None:
         raise Conflict("An account already uses this email address.")
-
-    address = address.strip()
+    latitude, longitude = _resolve_coords(address, data.get("latitude"), data.get("longitude"), required=False)
     try:
-        latitude, longitude = _resolve_coords(
-            address, data.get("latitude"), data.get("longitude"), required=False
+        user = user_repository.create_employee_account(
+            name=name, address=address, email=email, password=password,
+            latitude=latitude, longitude=longitude,
         )
-    except BadRequest:
-        raise
-
-    user = User(
-        name=name.strip(),
-        address=address,
-        email=email,
-        role="EMPLOYEE",
-        latitude=latitude,
-        longitude=longitude,
-    )
-    user.set_password(password)
-    db.session.add(user)
-    try:
-        db.session.flush()
-        db.session.add(Employee(user_id=user.id))
         db.session.commit()
     except IntegrityError as exc:
         db.session.rollback()
@@ -240,29 +118,26 @@ def create_employee(data):
     return serialize_employee_user(user_repository.get_user_with_employee(user.id))
 
 
-def get_employee(user_id):
+def _managed_user(user_id):
     user = user_repository.get_user_with_employee(user_id)
-    if user is None or user.role != "EMPLOYEE":
+    if user is None or user.role not in MANAGED_ROLES:
         raise NotFound("Employee not found.")
-    return serialize_employee_user(user)
+    return user
+
+
+def get_employee(user_id):
+    return serialize_employee_user(_managed_user(user_id))
 
 
 def update_employee(user_id, data):
     lock_fleet_writes()
-    user = user_repository.get_user_with_employee(user_id)
-    if user is None or user.role not in ("EMPLOYEE", "DRIVER"):
-        raise NotFound("Employee not found.")
+    user = _managed_user(user_id)
 
     if "name" in data:
-        name = (data.get("name") or "").strip()
-        if not name or len(name) > 100:
-            raise BadRequest("Name must be 1 to 100 characters.")
-        user.name = name
+        user.name = required_text(data, "name", NAME_MAX, "Name")
 
     if "address" in data:
-        address = (data.get("address") or "").strip()
-        if not address or len(address) > 500:
-            raise BadRequest("Address must be 1 to 500 characters.")
+        address = required_text(data, "address", ADDRESS_MAX, "Address")
         user.address = address
         if "latitude" not in data and "longitude" not in data:
             lat, lng = _resolve_coords(address, None, None, required=False)
@@ -274,26 +149,40 @@ def update_employee(user_id, data):
         user.latitude = lat
         user.longitude = lng
 
+    if "role" in data:
+        role = data["role"]
+        if role not in MANAGED_ROLES:
+            raise BadRequest("role must be EMPLOYEE or DRIVER.")
+        if role != user.role:
+            # Routes may only reference active DRIVER users; riders only hold EMPLOYEE seats.
+            if user.role == "DRIVER" and user.driven_routes:
+                raise Conflict("Reassign this driver's routes before changing the role.")
+            if role == "DRIVER" and user.employee is not None:
+                user.employee.pickup_location_id = None
+                user.employee.shuttle_route_id = None
+            user.role = role
+
     if "isActive" in data:
-        if not isinstance(data["isActive"], bool):
-            raise BadRequest("isActive must be a boolean.")
-        user.is_active = data["isActive"]
+        active = boolean(data, "isActive")
+        if not active and user.role == "DRIVER" and user.driven_routes:
+            raise Conflict("Reassign this driver's routes before deactivating the account.")
+        user.is_active = active
 
-    if "role" in data and data["role"] in ("EMPLOYEE", "DRIVER"):
-        user.role = data["role"]
-
-    if user.role == "EMPLOYEE" and ("pickupLocationId" in data or "shuttleRouteId" in data):
+    if "pickupLocationId" in data or "shuttleRouteId" in data:
+        if user.role != "EMPLOYEE":
+            raise BadRequest("Only employees can be assigned a pickup hub or shuttle route.")
         pickup_id = _parse_id(data["pickupLocationId"], "pickupLocationId") if data.get("pickupLocationId") is not None else None
         route_id = _parse_id(data["shuttleRouteId"], "shuttleRouteId") if data.get("shuttleRouteId") is not None else None
-        if pickup_id is not None:
+        emp = employee_repository.get_or_create_employee(user.id)
+        # Keeping an existing assignment is allowed even after its hub or route was deactivated.
+        if pickup_id is not None and pickup_id != emp.pickup_location_id:
             hub = location_repository.get_location(pickup_id)
             if hub is None or not hub.is_active:
                 raise BadRequest("Selected pickup location does not exist or is inactive.")
-        if route_id is not None:
+        if route_id is not None and route_id != emp.shuttle_route_id:
             route = route_repository.get_route(route_id)
             if route is None or not route.is_active:
                 raise BadRequest("Selected shuttle route does not exist or is inactive.")
-        emp = employee_repository.get_or_create_employee(user.id)
         employee_repository.assign_employee(
             user.id,
             pickup_location_id=pickup_id if "pickupLocationId" in data else emp.pickup_location_id,
@@ -306,9 +195,9 @@ def update_employee(user_id, data):
 
 def delete_employee(user_id):
     lock_fleet_writes()
-    user = user_repository.get_user_with_employee(user_id)
-    if user is None or user.role != "EMPLOYEE":
-        raise NotFound("Employee not found.")
+    user = _managed_user(user_id)
+    if user.role == "DRIVER" and user.driven_routes:
+        raise Conflict("Reassign this driver's routes before deleting the account.")
     # Deactivate if user is referenced elsewhere, otherwise delete account cleanly.
     try:
         db.session.delete(user)
@@ -330,7 +219,7 @@ def create_shuttle(data):
     capacity = data.get("capacity")
     if type(capacity) is not int or capacity <= 0:
         raise BadRequest("Capacity must be a positive integer.")
-    name = (data.get("name") or "").strip() or None
+    name = optional_text(data, "name", LABEL_MAX, "Shuttle name")
     try:
         lat, lng = parse_lat_lng(data.get("latitude"), data.get("longitude"), required=True)
     except ValueError as exc:
@@ -346,7 +235,7 @@ def update_shuttle(shuttle_id, data):
     if shuttle is None:
         raise NotFound("Shuttle not found.")
     if "name" in data:
-        shuttle.name = (data.get("name") or "").strip() or None
+        shuttle.name = optional_text(data, "name", LABEL_MAX, "Shuttle name")
     if "capacity" in data:
         cap = data.get("capacity")
         if type(cap) is not int or cap <= 0:
@@ -355,9 +244,7 @@ def update_shuttle(shuttle_id, data):
             check_shuttle_capacity(shuttle_id, cap)
         shuttle.capacity = cap
     if "isActive" in data:
-        if not isinstance(data["isActive"], bool):
-            raise BadRequest("isActive must be a boolean.")
-        shuttle.is_active = data["isActive"]
+        shuttle.is_active = boolean(data, "isActive")
         if not shuttle.is_active and shuttle.tracking_route_id is not None:
             gps_tracking.end_tracking(shuttle)
     if "latitude" in data or "longitude" in data:
@@ -393,19 +280,21 @@ def delete_shuttle(shuttle_id):
     db.session.commit()
 
 
+def _location_type(value):
+    if value not in LOCATION_TYPES:
+        raise BadRequest("type must be COMPANY, BART, or BUS_STOP.")
+    return value
+
+
 def list_locations():
     return [serialize_location(loc) for loc in location_repository.list_locations(active_only=False)]
 
 
 def create_location(data):
     lock_fleet_writes()
-    loc_type = data.get("type", "BUS_STOP")
-    if loc_type not in ("COMPANY", "BART", "BUS_STOP"):
-        raise BadRequest("type must be COMPANY, BART, or BUS_STOP.")
-    name = (data.get("name") or "").strip()
-    address = (data.get("address") or "").strip()
-    if not name or not address:
-        raise BadRequest("Location name and address are required.")
+    loc_type = _location_type(data.get("type", "BUS_STOP"))
+    name = required_text(data, "name", LABEL_MAX, "Location name")
+    address = required_text(data, "address", ADDRESS_MAX, "Location address")
     lat, lng = _resolve_coords(address, data.get("latitude"), data.get("longitude"), required=True)
     loc = location_repository.create_location(
         type=loc_type,
@@ -413,8 +302,8 @@ def create_location(data):
         address=address,
         latitude=lat,
         longitude=lng,
-        parking_notes=(data.get("parkingNotes") or "").strip() or None,
-        bike_parking_notes=(data.get("bikeParkingNotes") or "").strip() or None,
+        parking_notes=optional_text(data, "parkingNotes", NOTES_MAX, "Parking notes"),
+        bike_parking_notes=optional_text(data, "bikeParkingNotes", NOTES_MAX, "Bike parking notes"),
     )
     db.session.commit()
     return serialize_location(loc)
@@ -426,31 +315,21 @@ def update_location(location_id, data):
     if loc is None:
         raise NotFound("Pickup location not found.")
     if "type" in data:
-        if data["type"] not in ("COMPANY", "BART", "BUS_STOP"):
-            raise BadRequest("type must be COMPANY, BART, or BUS_STOP.")
-        loc.type = data["type"]
+        loc.type = _location_type(data["type"])
     if "name" in data:
-        name = (data.get("name") or "").strip()
-        if not name:
-            raise BadRequest("Location name cannot be blank.")
-        loc.name = name
+        loc.name = required_text(data, "name", LABEL_MAX, "Location name")
     if "address" in data:
-        address = (data.get("address") or "").strip()
-        if not address:
-            raise BadRequest("Location address cannot be blank.")
-        loc.address = address
+        loc.address = required_text(data, "address", ADDRESS_MAX, "Location address")
     if "latitude" in data or "longitude" in data:
         lat, lng = _resolve_coords(loc.address, data.get("latitude"), data.get("longitude"), required=True)
         loc.latitude = lat
         loc.longitude = lng
     if "parkingNotes" in data:
-        loc.parking_notes = (data.get("parkingNotes") or "").strip() or None
+        loc.parking_notes = optional_text(data, "parkingNotes", NOTES_MAX, "Parking notes")
     if "bikeParkingNotes" in data:
-        loc.bike_parking_notes = (data.get("bikeParkingNotes") or "").strip() or None
+        loc.bike_parking_notes = optional_text(data, "bikeParkingNotes", NOTES_MAX, "Bike parking notes")
     if "isActive" in data:
-        if not isinstance(data["isActive"], bool):
-            raise BadRequest("isActive must be a boolean.")
-        loc.is_active = data["isActive"]
+        loc.is_active = boolean(data, "isActive")
     db.session.commit()
     return serialize_location(loc)
 
@@ -513,6 +392,9 @@ def _validate_route_fields(data, *, existing=None):
             if raw_loc_id is None:
                 raise BadRequest("Each stop must reference an administrator-configured pickup location.")
             loc_id = _parse_id(raw_loc_id, "pickupLocationId")
+            # GPS progress and ETAs identify stops by hub, so each hub may appear once per route.
+            if loc_id == pickup.id or any(s["pickup_location_id"] == loc_id for s in stops_payload):
+                raise BadRequest(f"Pickup location {loc_id} appears more than once on this route.")
             stop_loc = location_repository.get_location(loc_id)
             if stop_loc is None or not stop_loc.is_active:
                 raise BadRequest(f"Configured pickup location {loc_id} was not found or is inactive.")
@@ -527,8 +409,11 @@ def _validate_route_fields(data, *, existing=None):
                 "departure_time": _parse_time(item["departureTime"], "stop departureTime") if item.get("departureTime") else None,
             })
 
+    name = optional_text(data, "name", LABEL_MAX, "Route name") if "name" in data else (existing.name if existing else None)
+    is_active = boolean(data, "isActive") if "isActive" in data else (existing.is_active if existing else True)
+
     return {
-        "name": (data.get("name") if "name" in data else (existing.name if existing else None)),
+        "name": name,
         "shuttle_id": shuttle.id,
         "driver_user_id": driver_user_id,
         "pickup_location_id": pickup.id,
@@ -536,7 +421,7 @@ def _validate_route_fields(data, *, existing=None):
         "departure_time": dep,
         "arrival_time": arr,
         "route_type": route_type,
-        "is_active": data.get("isActive", existing.is_active if existing else True),
+        "is_active": is_active,
         "stops": stops_payload,
     }
 
@@ -566,7 +451,7 @@ def update_route(route_id, data):
     check_route_schedule(parsed, route)
     if parsed["shuttle_id"] != route.shuttle_id:
         replacement = shuttle_repository.get_shuttle(parsed["shuttle_id"])
-        if len(route.employees) > replacement.capacity:
+        if len(route.employees) > effective_seats(replacement.capacity, route.seat_limit):
             raise Conflict("The replacement shuttle has fewer seats than the route's assigned riders.")
     stops = parsed.pop("stops")
     if route.shuttle.tracking_route_id == route.id and (
@@ -589,6 +474,9 @@ def delete_route(route_id):
         raise NotFound("Shuttle route not found.")
     if route.employees:
         raise Conflict("Route has assigned employees; unassign employees or deactivate it instead.")
+    if route.shuttle.tracking_route_id == route.id:
+        # The FK would null tracking_route_id but leave stop progress behind.
+        gps_tracking.end_tracking(route.shuttle)
     db.session.delete(route)
     db.session.commit()
 

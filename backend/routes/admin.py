@@ -1,24 +1,11 @@
 from flask import Blueprint, g, render_template, request
-from werkzeug.exceptions import Forbidden, HTTPException
 
 from backend.routes import json_body
-from backend.routes.auth import roles_required, verify_csrf
+from backend.routes.auth import require_csrf, roles_required
 from backend.services import admin_service, fleet_planning, gps_tracking
 
 
 admin_bp = Blueprint("admin", __name__)
-
-
-def _require_csrf():
-    if not verify_csrf():
-        raise Forbidden("Invalid or missing CSRF token.")
-
-
-@admin_bp.errorhandler(HTTPException)
-def admin_api_error(error):
-    if request.path.startswith("/api/"):
-        return {"error": error.description}, error.code
-    return error
 
 
 @admin_bp.get("/driver/tracking")
@@ -42,7 +29,7 @@ def get_company():
 @admin_bp.put("/api/admin/company")
 @roles_required("ADMIN")
 def put_company():
-    _require_csrf()
+    require_csrf()
     return {"company": admin_service.update_company(json_body())}
 
 
@@ -61,7 +48,7 @@ def get_employees():
 @admin_bp.post("/api/admin/employees")
 @roles_required("ADMIN")
 def post_employee():
-    _require_csrf()
+    require_csrf()
     return {"employee": admin_service.create_employee(json_body())}, 201
 
 
@@ -74,14 +61,14 @@ def get_employee(user_id):
 @admin_bp.patch("/api/admin/employees/<int:user_id>")
 @roles_required("ADMIN")
 def patch_employee(user_id):
-    _require_csrf()
+    require_csrf()
     return {"employee": admin_service.update_employee(user_id, json_body())}
 
 
 @admin_bp.delete("/api/admin/employees/<int:user_id>")
 @roles_required("ADMIN")
 def delete_employee(user_id):
-    _require_csrf()
+    require_csrf()
     admin_service.delete_employee(user_id)
     return {"deleted": True}
 
@@ -95,21 +82,21 @@ def get_shuttles():
 @admin_bp.post("/api/admin/shuttles")
 @roles_required("ADMIN")
 def post_shuttle():
-    _require_csrf()
+    require_csrf()
     return {"shuttle": admin_service.create_shuttle(json_body())}, 201
 
 
 @admin_bp.patch("/api/admin/shuttles/<int:shuttle_id>")
 @roles_required("ADMIN")
 def patch_shuttle(shuttle_id):
-    _require_csrf()
+    require_csrf()
     return {"shuttle": admin_service.update_shuttle(shuttle_id, json_body())}
 
 
 @admin_bp.delete("/api/admin/shuttles/<int:shuttle_id>")
 @roles_required("ADMIN")
 def delete_shuttle(shuttle_id):
-    _require_csrf()
+    require_csrf()
     admin_service.delete_shuttle(shuttle_id)
     return {"deleted": True}
 
@@ -117,7 +104,7 @@ def delete_shuttle(shuttle_id):
 @admin_bp.post("/api/admin/shuttles/<int:shuttle_id>/position")
 @roles_required("ADMIN", "DRIVER")
 def post_shuttle_position(shuttle_id):
-    _require_csrf()
+    require_csrf()
     return {"shuttle": admin_service.update_shuttle_position(shuttle_id, json_body(), g.user)}
 
 
@@ -130,21 +117,21 @@ def get_locations():
 @admin_bp.post("/api/admin/locations")
 @roles_required("ADMIN")
 def post_location():
-    _require_csrf()
+    require_csrf()
     return {"location": admin_service.create_location(json_body())}, 201
 
 
 @admin_bp.patch("/api/admin/locations/<int:location_id>")
 @roles_required("ADMIN")
 def patch_location(location_id):
-    _require_csrf()
+    require_csrf()
     return {"location": admin_service.update_location(location_id, json_body())}
 
 
 @admin_bp.delete("/api/admin/locations/<int:location_id>")
 @roles_required("ADMIN")
 def delete_location(location_id):
-    _require_csrf()
+    require_csrf()
     admin_service.delete_location(location_id)
     return {"deleted": True}
 
@@ -158,21 +145,21 @@ def get_routes():
 @admin_bp.post("/api/admin/routes")
 @roles_required("ADMIN")
 def post_route():
-    _require_csrf()
+    require_csrf()
     return {"route": admin_service.create_route(json_body())}, 201
 
 
 @admin_bp.patch("/api/admin/routes/<int:route_id>")
 @roles_required("ADMIN")
 def patch_route(route_id):
-    _require_csrf()
+    require_csrf()
     return {"route": admin_service.update_route(route_id, json_body())}
 
 
 @admin_bp.delete("/api/admin/routes/<int:route_id>")
 @roles_required("ADMIN")
 def delete_route(route_id):
-    _require_csrf()
+    require_csrf()
     admin_service.delete_route(route_id)
     return {"deleted": True}
 
@@ -192,12 +179,12 @@ def fleet_inputs():
 @admin_bp.post("/api/admin/fleet-plans/preview")
 @roles_required("ADMIN")
 def preview_fleet():
-    _require_csrf()
+    require_csrf()
     return fleet_planning.preview(json_body())
 
 
 @admin_bp.post("/api/admin/fleet-plans/publish")
 @roles_required("ADMIN")
 def publish_fleet():
-    _require_csrf()
+    require_csrf()
     return fleet_planning.publish(json_body())

@@ -19,6 +19,7 @@ from backend.services.commute_planner.transfer_validator import (
     service_instant,
     validate_transfer,
 )
+from backend.services.fleet_capacity import seat_summary
 from backend.services.geo import distance_km
 from backend.services.integrations import bart_adapter, transit_adapter
 
@@ -85,9 +86,7 @@ def _bart_instant(trip, event):
 
 def _build_shuttle_and_last_mile(route, boarding, alighting, ctx):
     """Build the company shuttle leg and optional last-mile walk to the company office."""
-    capacity = route.effective_capacity
-    riders = len(route.employees)
-    available_seats = max(0, capacity - riders)
+    available_seats = seat_summary(route)["availableSeats"]
 
     shuttle_duration = int((alighting["arrivalTime"] - boarding["departureTime"]).total_seconds() // 60)
     shuttle_dist_m = int(round(distance_km(boarding["coords"], alighting["coords"]) * 1000))
@@ -107,7 +106,7 @@ def _build_shuttle_and_last_mile(route, boarding, alighting, ctx):
         **_leg_times(boarding["departureTime"], alighting["arrivalTime"]),
         instructions=instructions,
         is_scheduled=boarding["isScheduled"],
-        line_name=route.name or f"Route {route.id}",
+        line_name=route.display_name,
         shuttle_id=route.shuttle_id,
         route_id=route.id,
         available_seats=available_seats,

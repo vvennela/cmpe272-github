@@ -226,8 +226,8 @@ class AccountTest(unittest.TestCase):
 
         admin = self.client.get("/admin")
         self.assertEqual(admin.status_code, 200)
-        self.assertIn(b"Network overview", admin.data)
-        self.assertIn(b"Registered users", admin.data)
+        self.assertIn(b'id="admin-title"', admin.data)
+        self.assertIn(b'id="employee-list"', admin.data)
 
     def test_splash_gate_hides_dashboard_until_authenticated(self):
         anonymous = self.client.get("/")

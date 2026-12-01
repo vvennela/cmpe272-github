@@ -1,6 +1,6 @@
 # ShuttleScope account contract
 
-Employee signup, login and logout support the commuter dashboard. This release creates accounts without granting access to an admin surface or binding them to employee shuttle assignments.
+Employee signup, login and logout support the commuter dashboard. Self-service signup always creates an EMPLOYEE account with no shuttle assignment; administrators assign hubs and routes from the admin portal.
 
 ## Identity and data
 
@@ -9,7 +9,7 @@ Employee signup, login and logout support the commuter dashboard. This release c
 - Existing records without email remain unchanged and cannot use email login until provisioned separately. No account claiming or linking by name/address is allowed.
 - Signup takes name (1–100 characters), email (up to 254), address (1–500), password and confirmation. Leading/trailing whitespace is stripped from name/email/address, never from passwords. Address collection follows the existing required users.address column; it is not exposed in session cookies or returned by login.
 - Passwords are salted scrypt hashes. Signup accepts 15–128 characters, matching OWASP's length guidance for accounts without MFA; composition rules are not added. Source: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html. This implementation does not yet screen passwords against a breached-password blocklist.
-- Signup fixes role to EMPLOYEE on the server regardless of client input. ADMIN exists in the database but has no signup or administrative UI in this release.
+- Signup fixes role to EMPLOYEE on the server regardless of client input. ADMIN and DRIVER accounts cannot be created through signup. ADMIN users reach `/admin`; DRIVER and ADMIN users reach `/driver/tracking`.
 
 ## Session and request rules
 
@@ -27,4 +27,4 @@ Employee signup, login and logout support the commuter dashboard. This release c
 - Invalid signup fields return 400; duplicate email returns 409 with email recovery guidance. Invalid login always returns the same 401 message for unknown emails and incorrect passwords, with a dummy scrypt verification for unknown accounts. Rate limits return 429; database errors return 503 without leaking database details. Account POST bodies are limited to 16 KiB.
 - Frontend validation, first-error focus, visible password toggle, password-manager autocomplete and paste are supported. JS adds pending/duplicate prevention and inline timeout/offline/server recovery. Native forms remain usable without JS.
 - Passwords are not echoed into server-rendered errors. Invalid login clears the password and preserves email. A network failure while creating an account explains that the operation may have succeeded and suggests trying login before retrying signup.
-- Email verification, password reset, admin authorization, account deletion and shuttle-route assignment are outside this change. No email messages are sent.
+- Email verification and password reset are not implemented. No email messages are sent.

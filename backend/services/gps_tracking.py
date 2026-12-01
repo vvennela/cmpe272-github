@@ -9,6 +9,7 @@ from backend.repositories import shuttle_repository
 from backend.services.fleet_capacity import lock_fleet_writes
 from backend.services.geo import distance_km, parse_lat_lng
 from backend.services.shuttle_tracking import STALE_AFTER, STOP_RADIUS_KM, utc
+from backend.services.validation import parse_id
 
 
 def available_routes(actor):
@@ -138,8 +139,7 @@ def _record_fix(shuttle, route, started, data, now):
 
 
 def _route(shuttle, route_id, actor):
-    if type(route_id) is not int or not 0 < route_id < 2**63:
-        raise BadRequest("Select a route for this trip.")
+    parse_id(route_id, "routeId", "Select a route for this trip.")
     route = db.session.get(ShuttleRoute, route_id, options=[
         defaultload(ShuttleRoute.stops).joinedload(RouteStop.pickup_location),
     ])
