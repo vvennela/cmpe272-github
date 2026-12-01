@@ -33,3 +33,23 @@ body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--font-b
 @media(max-width:900px){.account-layout{gap:35px}.topbar{gap:24px}.account-name{max-width:120px}}
 @media(max-width:760px){.topbar{height:auto;min-height:72px;flex-wrap:wrap;gap:10px 20px;padding-top:14px;padding-bottom:14px}.topbar .nav-current{height:auto;border-bottom:0;display:none}.account-nav{gap:10px}.account-nav .button{font-size:11px;padding:7px 9px}.account-login,.account-name{font-size:12px}.account-name{max-width:100px}.account-layout{display:block;padding-top:24px}.account-intro{padding:0 0 25px}.account-intro h1{font-size:32px;margin:12px 0}.account-intro h1 br{display:none}.account-intro>p:not(.eyebrow){font-size:14px;max-width:none}.account-route{display:none}.account-intro>a{margin-top:8px}.account-panel{padding:24px 20px}.account-panel h2{font-size:23px}}
 @media(max-width:380px){.account-nav{width:100%;justify-content:flex-end}.account-layout{padding-left:14px;padding-right:14px}}
+
+/* Admin and multimodal commute planner panels reuse existing tokens and flat surfaces. */
+.admin-section{margin-top:20px;padding:24px}
+.admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;margin-top:20px}
+.admin-grid .admin-section{margin-top:0}
+.admin-form{display:grid;gap:10px;margin-top:14px}
+.admin-form select,.inline-form select,.admin-actions select{width:100%;border:1px solid var(--line);border-radius:6px;padding:8px;color:var(--ink);background:var(--surface);font:inherit;font-size:13px}
+.admin-list{display:grid;gap:12px;margin-top:16px}
+.admin-card{border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--surface);display:grid;gap:6px}
+.admin-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+.inline-form{display:flex;gap:8px;align-items:center}
+.commute-panel{margin-top:20px;padding:26px}
+.commute-header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-end;margin-bottom:16px}
+.commute-grid{display:grid;grid-template-columns:minmax(260px,380px) minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:900px){.commute-grid{grid-template-columns:1fr}}
+.picker-block{display:grid;gap:8px;margin:4px 0}
+.picker-instruction{margin:0;font-size:12px;font-weight:650;color:var(--brand)}
+.picker-map{height:260px;width:100%;border:1px solid var(--line);border-radius:10px;background:var(--tint);z-index:0}
+.picker-coords{margin:0;font-family:var(--font-data);font-size:12px;color:var(--muted)}
+@media(max-width:760px){.picker-map{height:220px}}
