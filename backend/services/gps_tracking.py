@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy.orm import defaultload
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 
 from backend.database import db
-from backend.models import Shuttle, ShuttleRoute
+from backend.models import RouteStop, Shuttle, ShuttleRoute
 from backend.repositories import shuttle_repository
 from backend.services.fleet_capacity import lock_fleet_writes
 from backend.services.geo import distance_km, parse_lat_lng
@@ -46,10 +47,8 @@ def end_tracking(shuttle):
     shuttle.last_updated_at = None
 
 
-def _start(shuttle, route, started, now):
+def _check_new_trip(shuttle, started, now):
     previous = shuttle.tracking_started_at
-    if previous and utc(previous) == started and shuttle.tracking_route_id == route.id:
-        return
     if previous and started <= utc(previous):
         raise Conflict("This trip has ended or a newer trip has started.")
     if now - started > STALE_AFTER:
@@ -58,9 +57,27 @@ def _start(shuttle, route, started, now):
         last_contact = shuttle.last_updated_at or shuttle.tracking_started_at
         if last_contact and now - utc(last_contact) < STALE_AFTER:
             raise Conflict("This shuttle is already sharing a trip. Stop that trip before starting another.")
+
+
+def _start(shuttle, route, started, now):
+    if utc(shuttle.tracking_started_at) == started and shuttle.tracking_route_id == route.id:
+        return
+    _check_new_trip(shuttle, started, now)
     end_tracking(shuttle)
     shuttle.tracking_started_at = started
     shuttle.tracking_route_id = route.id
+
+
+def _stop(shuttle, route, started, now):
+    if utc(shuttle.tracking_started_at) != started:
+        # A driver can leave the page before its start request reaches the server.
+        _check_new_trip(shuttle, started, now)
+        shuttle.tracking_started_at = started
+    elif shuttle.tracking_route_id is None:
+        return
+    elif shuttle.tracking_route_id != route.id:
+        raise Conflict("This trip is no longer active.")
+    end_tracking(shuttle)
 
 
 def _at_stop(position, stop):
@@ -68,12 +85,29 @@ def _at_stop(position, stop):
     return distance_km(position, target) <= STOP_RADIUS_KM
 
 
+def _first_observed_stop(shuttle, stops, position):
+    if _at_stop(position, stops[0][1]):
+        return 0
+    matches = [(order, stop) for order, stop in stops[1:] if _at_stop(position, stop)]
+    if len(matches) != 1:
+        return None
+    order, stop = matches[0]
+    if order != stops[-1][0]:
+        return order
+    # A shuttle may be parked at the terminal before its run. Count arrival
+    # there only after observing it enter from outside the stop.
+    if not shuttle.last_updated_at:
+        return None
+    previous = {"lat": float(shuttle.latitude), "lng": float(shuttle.longitude)}
+    return None if _at_stop(previous, stop) else order
+
+
 def _reached_stop(shuttle, route, position):
     order = shuttle.last_stop_order
-    if order is None:
-        return 0 if _at_stop(position, route.pickup_location) else None
     stops = [(0, route.pickup_location)]
-    stops.extend((stop.stop_order, stop) for stop in route.stops)
+    stops.extend((stop.stop_order, stop.pickup_location or stop) for stop in route.stops)
+    if order is None:
+        return _first_observed_stop(shuttle, stops, position)
     current_stop = next((stop for index, stop in stops if index == order), None)
     previous = {"lat": float(shuttle.latitude), "lng": float(shuttle.longitude)}
     if current_stop and _at_stop(previous, current_stop) and _at_stop(position, current_stop):
@@ -106,7 +140,9 @@ def _record_fix(shuttle, route, started, data, now):
 def _route(shuttle, route_id, actor):
     if type(route_id) is not int or not 0 < route_id < 2**63:
         raise BadRequest("Select a route for this trip.")
-    route = db.session.get(ShuttleRoute, route_id)
+    route = db.session.get(ShuttleRoute, route_id, options=[
+        defaultload(ShuttleRoute.stops).joinedload(RouteStop.pickup_location),
+    ])
     if route is None or route.shuttle_id != shuttle.id or not route.is_active:
         raise NotFound("Active shuttle route not found.")
     if actor.role == "DRIVER" and route.driver_user_id != actor.id:
@@ -141,17 +177,12 @@ def update_position(shuttle_id, data, actor):
     action = data.get("action", "fix")
     if action == "start":
         _start(shuttle, route, started, now)
-    elif action in ("stop", "fix"):
-        if not shuttle.tracking_started_at or utc(shuttle.tracking_started_at) != started:
+    elif action == "stop":
+        _stop(shuttle, route, started, now)
+    elif action == "fix":
+        if utc(shuttle.tracking_started_at) != started or shuttle.tracking_route_id != route.id:
             raise Conflict("This trip is no longer active.")
-        if action == "stop" and shuttle.tracking_route_id is None:
-            return shuttle
-        if shuttle.tracking_route_id != route.id:
-            raise Conflict("This trip is no longer active.")
-        if action == "stop":
-            end_tracking(shuttle)
-        else:
-            _record_fix(shuttle, route, started, data, now)
+        _record_fix(shuttle, route, started, data, now)
     else:
         raise BadRequest("action must be start, fix or stop.")
     return shuttle

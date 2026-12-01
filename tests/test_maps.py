@@ -146,11 +146,11 @@ class MapEndpointsTest(unittest.TestCase):
         eta = reply.json
         self.assertEqual(eta["arrivalAt"], "2026-12-01T15:47:00+00:00")
         self.assertEqual((eta["status"], eta["source"]), ("live", "google_routes"))
-        self.assertEqual([s["name"] for s in eta["remainingStops"]], ["Hub", "A", "B"])
+        self.assertEqual([s["name"] for s in eta["remainingStops"]], ["Hub", "A", "Other"])
         body = json.loads(self.connection.request.call_args.kwargs["body"])
         middle = [s["location"]["latLng"]["latitude"] for s in body["intermediates"]]
         self.assertEqual(middle, [37, 37.1])
-        self.assertEqual(body["destination"]["location"]["latLng"]["latitude"], 37.2)
+        self.assertEqual(body["destination"]["location"]["latLng"], {"latitude": 38, "longitude": -120})
         self.assertNotIn("optimizeWaypointOrder", body)
         self.assertIn("routes.legs.duration", self.connection.request.call_args.kwargs["headers"]["X-Goog-FieldMask"])
         self.pickup_eta(now + timedelta(seconds=10))
@@ -176,13 +176,13 @@ class MapEndpointsTest(unittest.TestCase):
         self.connection.getresponse.return_value = self.response({"routes": [{"legs": [{"duration": "360s"}]}]})
         eta = self.pickup_eta(now).json
         self.assertEqual(eta["arrivalAt"], "2026-12-01T15:53:00+00:00")  # Arrived 07:44, boards for 3 minutes.
-        self.assertEqual([s["name"] for s in eta["remainingStops"]], ["B"])
+        self.assertEqual([s["name"] for s in eta["remainingStops"]], ["Other"])
         self.update_tracking("UPDATE shuttles SET last_updated_at='2026-12-01T15:50:00Z'")
         late = self.pickup_eta(now + timedelta(minutes=5)).json
         self.assertEqual(late["arrivalAt"], "2026-12-01T15:56:00+00:00")  # Boarding dwell already elapsed.
         stale = self.pickup_eta(now + timedelta(minutes=7)).json
         self.assertEqual((stale["status"], stale["arrivalAt"]), ("stale", None))
-        self.update_tracking("UPDATE shuttles SET latitude=37.2,last_stop_order=2,last_stop_at='2026-12-01T15:50:00Z'")
+        self.update_tracking("UPDATE shuttles SET latitude=38,longitude=-120,last_stop_order=2,last_stop_at='2026-12-01T15:50:00Z'")
         at_hub = self.pickup_eta(now + timedelta(minutes=5)).json
         self.assertEqual((at_hub["status"], at_hub["arrivalAt"]), ("arrived", "2026-12-01T15:50:00+00:00"))
         self.update_tracking("UPDATE shuttles SET latitude=37.25")

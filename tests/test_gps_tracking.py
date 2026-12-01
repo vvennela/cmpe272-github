@@ -2,10 +2,10 @@ from datetime import datetime, time, timedelta, timezone
 import os
 import unittest
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from fleet_postgres import fleet_database
-from backend.services import gps_tracking
+from backend.services import admin_service, gps_tracking
 
 from backend.app import create_app
 from backend.database import db
@@ -15,7 +15,7 @@ from backend.models import PickupLocation, RouteStop, Shuttle, ShuttleRoute, Use
 class DriverGPSTest(unittest.TestCase):
     def setUp(self):
         url = self.enterContext(fleet_database()) if os.environ.get("FLEET_TEST_DATABASE_URL") else "sqlite://"
-        self.app = create_app({"TESTING": True, "SECRET_KEY": "driver-test",
+        self.app = create_app({"TESTING": True, "SECRET_KEY": "driver-test", "GOOGLE_MAPS_API_KEY": "",
                                "SQLALCHEMY_DATABASE_URI": url, "RATELIMIT_ENABLED": False})
         self.client = self.app.test_client()
         self.start = datetime.now(timezone.utc) - timedelta(seconds=45)
@@ -81,6 +81,86 @@ class DriverGPSTest(unittest.TestCase):
         self.fix(1, 37)
         self.fix(5, 37.02)
         self.assertEqual(self.state()[1], 5)
+
+    def add_hub(self, latitude):
+        with self.app.app_context():
+            hub = PickupLocation(type="BUS_STOP", name="Transfer", address="Road", latitude=latitude, longitude=-122)
+            db.session.add(hub)
+            db.session.commit()
+            return hub.id
+
+    def test_rider_eta_recovers_when_driver_starts_sharing_after_origin(self):
+        last_id = self.add_hub(37.02)
+        with self.app.app_context():
+            route = db.session.get(ShuttleRoute, self.route)
+            route.stops[-1].pickup_location_id = last_id
+            db.session.commit()
+        eta = f"/api/map/routes/{self.route}/eta"
+        self.post(action="start")
+        self.fix(1, 37.005)
+        self.fix(2, 37.01)
+        self.assertEqual(self.client.get(eta).json["status"], "passed")
+        destination = self.client.get(eta, query_string={"hubId": last_id}).json
+        self.assertEqual(destination["status"], "live")
+        self.assertEqual([stop["hubId"] for stop in destination["remainingStops"]], [str(last_id)])
+        self.fix(3, 37.02)
+        self.assertEqual(self.client.get(eta, query_string={"hubId": last_id}).json["status"], "arrived")
+
+    def test_midroute_start_recognizes_first_hub_and_advances_after_road_fixes(self):
+        self.post(action="start")
+        self.fix(1, 37.01)
+        self.assertEqual(self.state()[1], 2)
+        self.fix(2, 37.011)
+        self.fix(3, 37.018)
+        self.fix(4, 37.02)
+        self.assertEqual(self.state()[1], 5)
+
+    def test_gps_and_rider_map_follow_a_relocated_hub(self):
+        hub_id = self.add_hub(37.01)
+        with self.app.app_context():
+            admin_service.update_route(self.route, {"stops": [{"pickupLocationId": hub_id}]})
+            admin_service.update_location(hub_id, {"name": "New platform", "latitude": 37.025, "longitude": -122})
+        route = next(r for r in self.client.get("/api/map/network").json["routes"] if r["id"] == str(self.route))
+        self.assertEqual(route["stops"][0]["position"], {"lat": 37.025, "lng": -122})
+        eta = f"/api/map/routes/{self.route}/eta?hubId={hub_id}"
+        self.post(action="start")
+        self.fix(1, 37)
+        self.fix(2, 37.01)
+        self.assertEqual(self.client.get(eta).json["remainingStops"], [{"hubId": str(hub_id), "name": "New platform"}])
+        self.fix(3, 37.025)
+        self.assertEqual(self.client.get(eta).json["status"], "arrived")
+
+    @unittest.skipUnless(os.getenv("FLEET_TEST_DATABASE_URL"), "Requires separate PostgreSQL transactions")
+    def test_eta_does_not_mix_stop_edits_with_an_earlier_trips_gps(self):
+        hub_id = self.add_hub(37.01)
+        self.post(action="start")
+        self.fix(1, 37)
+        eta = f"/api/map/routes/{self.route}/eta?hubId={hub_id}"
+        with self.app.app_context():
+            engine = db.engine
+
+        def edit_after_vehicle_read(conn, cursor, statement, parameters, context, executemany):
+            columns = {column[0] for column in cursor.description or ()}
+            if {"route_id", "tracking_route_id"}.issubset(columns):
+                with self.app.app_context():
+                    admin_service.update_route(self.route, {"stops": [{"pickupLocationId": hub_id}]})
+
+        event.listen(engine, "after_cursor_execute", edit_after_vehicle_read)
+        try:
+            self.assertEqual(self.client.get(eta).status_code, 404)
+        finally:
+            event.remove(engine, "after_cursor_execute", edit_after_vehicle_read)
+        self.assertEqual(self.client.get(eta).json["status"], "unavailable")
+
+    def test_late_start_at_a_repeated_station_is_ambiguous(self):
+        with self.app.app_context():
+            route = db.session.get(ShuttleRoute, self.route)
+            route.stops[1].latitude = route.stops[0].latitude
+            db.session.commit()
+        self.post(action="start")
+        self.fix(1, 37.005)
+        self.fix(2, 37.01)
+        self.assertIsNone(self.state()[1])
 
     def test_colocated_stops_require_a_new_visit(self):
         with self.app.app_context():
@@ -163,3 +243,17 @@ class DriverGPSTest(unittest.TestCase):
         next_start = (self.start + timedelta(seconds=1)).isoformat()
         self.assertEqual(self.post(action="start", tripStartedAt=next_start).status_code, 409)
         self.assertEqual(self.fix(2, 37).status_code, 200)
+
+    def test_stop_delivered_before_start_cancels_only_that_trip(self):
+        self.assertEqual(self.post(action="stop").status_code, 200)
+        self.assertEqual(self.post(action="start").status_code, 409)
+        self.assertEqual(self.fix(1, 37).status_code, 409)
+        self.assertEqual(self.state()[:4], (None, None, None, None))
+
+        self.start += timedelta(seconds=5)
+        self.assertEqual(self.post(action="start").status_code, 200)
+        self.assertEqual(self.fix(1, 37).status_code, 200)
+        recorded = self.state()
+        other = (self.start + timedelta(seconds=1)).isoformat()
+        self.assertEqual(self.post(action="stop", tripStartedAt=other).status_code, 409)
+        self.assertEqual(self.state(), recorded)
