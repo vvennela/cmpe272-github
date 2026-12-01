@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign in to access the ShuttleScope Bay Area employer shuttle network.">
+  <title>ShuttleScope · Private Commuter Network</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script defer src="{{ url_for('static', filename='account.js') }}"></script>
+</head>
+<body class="splash-body">
+<a class="skip" href="#account-form">Skip to sign in</a>
+
+<header class="topbar splash-topbar">
+  <span class="brand" aria-label="ShuttleScope">
+    <img src="{{ url_for('static', filename='assets/logo-icon.svg') }}" class="brand-icon" alt="" aria-hidden="true">
+    <span>ShuttleScope</span>
+  </span>
+  <div class="splash-topbar-meta">
+    <span class="splash-access-pill"><span class="live-dot" aria-hidden="true"></span><span>MEMBERS ONLY · BAY AREA</span></span>
+    <span class="flap-clock" id="splash-clock">--:--:-- PT</span>
+  </div>
+</header>
+
+<main class="splash-split" id="splash-gate">
+  <section class="splash-canvas" aria-labelledby="splash-title">
+    <svg class="splash-backdrop-svg" viewBox="0 0 820 560" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <pattern id="splash-grid" width="44" height="44" patternUnits="userSpaceOnUse">
+          <path d="M 44 0 L 0 0 0 44" fill="none" stroke="rgba(238,236,225,0.045)" stroke-width="1"/>
+        </pattern>
+      </defs>
+      <rect width="820" height="560" fill="url(#splash-grid)"/>
+      <path class="svg-track track-bart" d="M -20 110 L 210 110 L 315 215 L 540 215 L 645 315 L 840 315" fill="none"/>
+      <path class="svg-track track-peninsula" d="M -20 410 L 180 410 L 295 315 L 490 315 L 645 315 L 840 315" fill="none"/>
+      <path class="svg-track track-shuttle" d="M 180 410 L 310 478 L 570 478 L 645 315" fill="none"/>
+      <circle r="4.5" class="svg-pulse pulse-copper">
+        <animateMotion dur="9s" repeatCount="indefinite" path="M -20 110 L 210 110 L 315 215 L 540 215 L 645 315 L 840 315"/>
+      </circle>
+      <circle r="4.5" class="svg-pulse pulse-sage">
+        <animateMotion dur="7.6s" repeatCount="indefinite" path="M -20 410 L 180 410 L 295 315 L 490 315 L 645 315 L 840 315"/>
+      </circle>
+      <circle cx="210" cy="110" r="4" fill="#151D19" stroke="#C68157" stroke-width="2"/>
+      <circle cx="540" cy="215" r="4" fill="#151D19" stroke="#C68157" stroke-width="2"/>
+      <circle cx="180" cy="410" r="5" fill="#B7C99B" stroke="#151D19" stroke-width="2"/>
+      <circle cx="490" cy="315" r="4" fill="#151D19" stroke="#B7C99B" stroke-width="2"/>
+      <rect x="637" y="307" width="16" height="16" rx="2" fill="#C68157" stroke="#EEECE1" stroke-width="1.5"/>
+    </svg>
+
+    <div class="splash-canvas-inner">
+      <div class="flap-strip splash-flap-strip" aria-label="Gate status">
+        <div class="flap-group" id="splash-flap" data-flap-text="PRIVATE NETWORK"></div>
+        <span class="splash-gate-code">BAY-AREA-01</span>
+      </div>
+
+      <div class="splash-copy">
+        <p class="chapter-kicker">South &amp; East Bay Employer Transit</p>
+        <h1 id="splash-title">Shuttle<em>Scope</em></h1>
+        <p class="splash-lead">Your commute, connected. Live pickup hubs, route timetables, vehicle ETAs, and door-to-desk transit planning are reserved for signed-in riders, drivers, and fleet operators.</p>
+      </div>
+
+      <dl class="splash-specs" aria-label="Network overview">
+        <div>
+          <dt>Network Access</dt>
+          <dd>Protected by account sign-in</dd>
+        </div>
+        <div>
+          <dt>Service Coverage</dt>
+          <dd>East Bay BART · Peninsula · San José</dd>
+        </div>
+        <div>
+          <dt>Timetables</dt>
+          <dd>Pacific Time (PT)</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="splash-gate" aria-labelledby="splash-login-heading">
+    <div class="account-panel splash-panel">
+      <p class="section-index">00 · MEMBER ACCESS</p>
+      <h2 id="splash-login-heading" class="editorial-heading splash-heading">Sign in to <em>enter</em></h2>
+      <p class="account-description">Authenticate to unlock the live corridor map, hub schedules, nearby parking, and multimodal route planner.</p>
+
+      <form id="account-form" method="post" action="{{ url_for('auth.login') }}" novalidate data-mode="login">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p id="account-error" class="account-error" role="alert" tabindex="-1">{% if not config['SECRET_KEY'] %}Accounts are unavailable until the server session key is configured.{% endif %}</p>
+        <div class="account-field">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="username" maxlength="254" required placeholder="commuter@company.com" aria-invalid="false" aria-describedby="email-error">
+          <p id="email-error" class="field-error"></p>
+        </div>
+        <div class="account-field">
+          <label for="password">Password</label>
+          <div class="password-field">
+            <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-invalid="false" aria-describedby="password-help password-error">
+            <button type="button" class="password-toggle" disabled data-password-toggle="password" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
+          <p id="password-help" class="account-help">Use the password created for your ShuttleScope account.</p>
+          <p id="password-error" class="field-error"></p>
+        </div>
+        <button id="account-submit" class="button primary" type="submit" {% if not config['SECRET_KEY'] %}disabled{% endif %}>Enter ShuttleScope →</button>
+        <p id="account-status" class="account-help" role="status" aria-live="polite"></p>
+      </form>
+
+      <div class="account-switch splash-switch">
+        <span>Need an employee account?</span>
+        <a href="{{ url_for('auth.signup') }}" class="button secondary compact">Create account</a>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

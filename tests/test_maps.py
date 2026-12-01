@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from backend.app import create_app
 from backend.database import db
+from backend.models import User
 
 
 class MapEndpointsTest(unittest.TestCase):
@@ -288,7 +289,27 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/map/hubs/999/directions", json={"origin": "X"}).status_code, 404)
 
     def test_dashboard_exposes_only_separate_browser_key(self):
-        self.app.config.update(GOOGLE_MAPS_API_KEY="private-server-key", GOOGLE_MAPS_BROWSER_API_KEY="public-browser-key")
+        self.app.config.update(
+            SECRET_KEY="test-only-secret",
+            GOOGLE_MAPS_API_KEY="private-server-key",
+            GOOGLE_MAPS_BROWSER_API_KEY="public-browser-key",
+        )
+        splash_html = self.client.get("/").data
+        self.assertIn(b'id="splash-gate"', splash_html)
+        self.assertNotIn(b'public-browser-key', splash_html)
+        self.assertNotIn(b'private-server-key', splash_html)
+        self.assertNotIn(b'id="directions-form"', splash_html)
+
+        with self.app.app_context():
+            User.__table__.create(db.engine)
+            user = User(name="Test Rider", address="1 Main St", email="rider@example.com", role="EMPLOYEE")
+            user.set_password("A long test passphrase!")
+            db.session.add(user)
+            db.session.commit()
+            user_id = user.id
+        with self.client.session_transaction() as session:
+            session["user_id"] = user_id
+
         html = self.client.get("/").data
         self.assertIn(b'public-browser-key', html)
         self.assertNotIn(b'private-server-key', html)

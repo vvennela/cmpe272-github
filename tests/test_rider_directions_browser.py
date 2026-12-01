@@ -196,6 +196,9 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
         route.fulfill(content_type="text/javascript", body=script + "\nwindow[" + json.dumps(callback) + "]();")
 
     def test_address_selection_and_four_travel_modes(self):
+        from playwright.sync_api import expect
+
+        password = secrets.token_urlsafe(20)
         with self.app.app_context():
             # Closer ineligible locations make choosing the nearest row without filtering fail.
             for name, position, kind, active in (
@@ -204,6 +207,9 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
             ):
                 db.session.add(PickupLocation(name=name, address=name, type=kind, is_active=active,
                                               latitude=position["lat"], longitude=position["lng"]))
+            rider = User(name="Browser Rider", address=ADDRESS, email="browser-rider@example.com", role="EMPLOYEE")
+            rider.set_password(password)
+            db.session.add(rider)
             db.session.commit()
 
         def google_response(method, path, *, body, headers):
@@ -236,6 +242,12 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
             return Mock(status=200, read=lambda: json.dumps(payload).encode())
         connection.return_value.getresponse.side_effect = respond
         self.page.goto(self.base + "/")
+        expect(self.page.locator("#splash-gate")).to_be_visible()
+        expect(self.page.locator("#workspace")).to_have_count(0)
+        self.page.get_by_label("Email").fill("browser-rider@example.com")
+        self.page.get_by_label("Password", exact=True).fill(password)
+        self.page.locator("#account-submit").click()
+        expect(self.page.locator("#workspace")).to_be_visible()
         self.check_rider_journey(self.page, ADDRESS, ORIGIN, HUB)
         drawn = self.page.evaluate("window.testDirectionsPaths")
         self.assertEqual(drawn, [fixture_route(mode)["polyline"]["encodedPolyline"] for mode in MODES])

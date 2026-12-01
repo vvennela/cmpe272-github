@@ -124,7 +124,6 @@ class TrackingBrowserTest(unittest.TestCase):
         """)
         self.rider = passenger.new_page()
         self.rider.clock.install()
-        self.rider.goto(f"{self.base}/?hub={self.hub}")
         self.row = self.rider.locator(f'#shuttle-tracking [data-route-id="{self.route}"]')
 
     def sign_in(self, page, email):
@@ -250,6 +249,13 @@ class TrackingBrowserTest(unittest.TestCase):
 
     def test_driver_gps_updates_selected_hub_eta_and_marker(self):
         from playwright.sync_api import expect
+        with self.app.app_context():
+            passenger = User(name="Test Passenger", email="passenger@example.com", role="EMPLOYEE", address="Home")
+            passenger.set_password(self.password)
+            db.session.add(passenger)
+            db.session.commit()
+        self.sign_in(self.rider, "passenger@example.com")
+        self.rider.goto(f"{self.base}/?hub={self.hub}")
         expect(self.row).to_contain_text(re.compile("position unavailable", re.I))
         self.check_marker(None)
         self.sign_in_driver()

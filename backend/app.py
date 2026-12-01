@@ -5,7 +5,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from dotenv import load_dotenv
-from flask import Flask, render_template
+from flask import Flask, g, render_template
 
 from backend.database import database_url, db
 from backend.routes.admin import admin_bp
@@ -45,6 +45,8 @@ def create_app(config=None):
 
     @app.get("/")
     def dashboard():
+        if getattr(g, "user", None) is None:
+            return render_template("splash.html")
         return render_template("dashboard.html")
 
     @app.after_request
@@ -71,4 +73,6 @@ def create_app(config=None):
 app = create_app()
 
 if __name__ == "__main__":
+    app.jinja_env.auto_reload = True
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
     app.run(host="0.0.0.0", port=5000, debug=False, use_reloader=True)

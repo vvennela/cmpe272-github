@@ -311,3 +311,31 @@ test('welcome split-flap board, schematic nodes, and ticker reflect live network
   assert.equal($('flap-board').dataset.current, 'BERRYESSA');
   assert.match($('diagram-readout').textContent, /Berryessa/);
 });
+
+test('scroll progress rail and desktop schematic parallax respond to scroll safely', async t => {
+  const { $, w } = await setup(t);
+  Object.defineProperty(w, 'innerWidth', { value: 1440, configurable: true });
+  Object.defineProperty(w, 'innerHeight', { value: 900, configurable: true });
+  Object.defineProperty(w.document.documentElement, 'scrollHeight', { value: 2900, configurable: true });
+  Object.defineProperty(w, 'scrollY', { value: 400, configurable: true });
+
+  w.dispatchEvent(new w.Event('scroll'));
+  assert.equal($('scroll-progress').style.width, '20%');
+  assert.equal($('hero-schematic').style.transform, 'translate3d(0, 16.0px, 0)');
+
+  Object.defineProperty(w, 'scrollY', { value: 0, configurable: true });
+  w.dispatchEvent(new w.Event('scroll'));
+  assert.equal($('scroll-progress').style.width, '0%');
+  assert.equal($('hero-schematic').style.transform, '');
+});
+
+test('split-flap board normalizes long slash-separated station names without mid-word truncation', async t => {
+  const longHub = { ...other, name: 'Berryessa / North San José' };
+  const orig = other.name;
+  other.name = longHub.name;
+  t.after(() => { other.name = orig; });
+  const { $, w } = await setup(t);
+  const berryessaNode = w.document.querySelector('.svg-station[data-station*="Berryessa"]');
+  berryessaNode.dispatchEvent(new w.Event('click', { bubbles: true }));
+  assert.equal($('flap-board').dataset.current, 'BERRYESSA');
+});

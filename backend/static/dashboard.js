@@ -944,7 +944,21 @@
   function setFlapText(phrase) {
     const board = $('flap-board');
     if (!board) return;
-    const clean = (phrase || 'BAY AREA SHUTTLE').toUpperCase().replace(/[^A-Z0-9 ./-]/g, ' ').trim().slice(0, 20);
+    let clean = (phrase || 'BAY AREA SHUTTLE')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9 ./-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean.length > 22 && clean.includes(' / ')) {
+      clean = clean.split(' / ')[0].trim();
+    }
+    if (clean.length > 22) {
+      const cut = clean.slice(0, 22);
+      const lastSpace = cut.lastIndexOf(' ');
+      clean = (lastSpace > 8 ? cut.slice(0, lastSpace) : cut).trim();
+    }
     if (board.dataset.current === clean) return;
     board.dataset.current = clean;
     board.replaceChildren();
@@ -1033,23 +1047,65 @@
   });
 
   const scrollBar = $('scroll-progress');
-  function updateScrollProgress() {
-    if (!scrollBar) return;
-    const doc = document.documentElement;
-    const max = Math.max(1, doc.scrollHeight - window.innerHeight);
-    const pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
-    scrollBar.style.width = `${pct.toFixed(1)}%`;
-  }
-  window.addEventListener('scroll', updateScrollProgress, { passive: true });
-  updateScrollProgress();
-
-  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if (!reducedMotion && typeof IntersectionObserver === 'function') {
-    const targets = ['#workspace', '#nearby-panel', '.directions-panel', '#commute-panel']
+  const heroSchematic = $('hero-schematic');
+  const reducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const revealTargets = !reducedMotion && typeof IntersectionObserver === 'function'
+    ? ['#nearby-panel', '.directions-panel', '#commute-panel']
       .map((sel) => document.querySelector(sel))
-      .filter(Boolean);
+      .filter(Boolean)
+    : [];
+
+  function revealVisibleSections() {
+    if (!revealTargets.length) return;
+    const cutoff = (window.innerHeight || 900) + 100;
+    revealTargets.forEach((el) => {
+      if (el.classList.contains('reveal-visible')) return;
+      const rect = el.getBoundingClientRect?.();
+      if (rect && rect.height > 0 && rect.top <= cutoff) {
+        el.classList.add('reveal-visible');
+        el.classList.remove('reveal-pending');
+      }
+    });
+  }
+
+  function updateScrollEffects() {
+    if (scrollBar) {
+      const doc = document.documentElement;
+      const max = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
+      scrollBar.style.width = `${pct.toFixed(1)}%`;
+    }
+    if (heroSchematic && !reducedMotion) {
+      const y = window.scrollY;
+      if (window.innerWidth >= 1025 && y > 0 && y < 760) {
+        const shift = Math.min(18, y * 0.04);
+        heroSchematic.style.transform = `translate3d(0, ${shift.toFixed(1)}px, 0)`;
+      } else if (heroSchematic.style.transform) {
+        heroSchematic.style.transform = '';
+      }
+    }
+    revealVisibleSections();
+  }
+
+  let scrollTicking = false;
+  window.addEventListener('scroll', () => {
+    if (typeof requestAnimationFrame !== 'function') {
+      updateScrollEffects();
+      return;
+    }
+    if (scrollTicking) return;
+    scrollTicking = true;
+    requestAnimationFrame(() => {
+      scrollTicking = false;
+      updateScrollEffects();
+    });
+  }, { passive: true });
+  updateScrollEffects();
+
+  if (revealTargets.length) {
     document.documentElement.classList.add('has-reveal');
-    targets.forEach((el) => el.classList.add('reveal-pending', 'reveal-ready'));
+    revealTargets.forEach((el) => el.classList.add('reveal-ready', 'reveal-pending'));
+    revealVisibleSections();
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         if (!entry.isIntersecting) return;
@@ -1057,8 +1113,9 @@
         entry.target.classList.remove('reveal-pending');
         observer.unobserve(entry.target);
       });
-    }, { threshold: 0.06, rootMargin: '0px 0px -24px 0px' });
-    targets.forEach((el) => observer.observe(el));
+    }, { threshold: 0, rootMargin: '120px 0px 80px 0px' });
+    revealTargets.filter((el) => el.classList.contains('reveal-pending')).forEach((el) => observer.observe(el));
+    window.addEventListener('hashchange', revealVisibleSections);
   }
 
   setFlapText('BAY AREA SHUTTLE');

@@ -228,3 +228,23 @@ class AccountTest(unittest.TestCase):
         self.assertEqual(admin.status_code, 200)
         self.assertIn(b"Network overview", admin.data)
         self.assertIn(b"Registered users", admin.data)
+
+    def test_splash_gate_hides_dashboard_until_authenticated(self):
+        anonymous = self.client.get("/")
+        self.assertEqual(anonymous.status_code, 200)
+        self.assertIn(b'id="splash-gate"', anonymous.data)
+        self.assertIn(b"Create account", anonymous.data)
+        self.assertNotIn(b'id="workspace"', anonymous.data)
+        self.assertNotIn(b'id="directions-form"', anonymous.data)
+
+        self.signup()
+        signed_in = self.client.get("/")
+        self.assertEqual(signed_in.status_code, 200)
+        self.assertIn(b'id="workspace"', signed_in.data)
+        self.assertNotIn(b'id="splash-gate"', signed_in.data)
+
+        self.logout()
+        after_logout = self.client.get("/")
+        self.assertEqual(after_logout.status_code, 200)
+        self.assertIn(b'id="splash-gate"', after_logout.data)
+        self.assertNotIn(b'id="workspace"', after_logout.data)

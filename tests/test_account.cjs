@@ -81,3 +81,26 @@ test('password mismatch is shown before sending a signup request',async(t)=>{
  assert.equal(calls.length,0);assert.equal(w.document.activeElement,$('confirm_password'));
  assert.match($('confirm_password-error').textContent,/must match/);
 });
+
+test('splash gate renders login form, flap strip, clock, and hides site sections',async(t)=>{
+ const splashTpl=fs.readFileSync(path.join(root,'backend/templates/splash.html'),'utf8')
+  .replace(/{% if not config\['SECRET_KEY'\] %}[\s\S]*?{% endif %}/g,'')
+  .replace(/{{[\s\S]*?}}|{%[\s\S]*?%}/g,'');
+ const dom=new JSDOM(splashTpl,{url:'http://localhost/',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const w=dom.window, $=id=>w.document.getElementById(id);
+ w.AbortController=AbortController;
+ w.fetch=async()=>({ok:false,status:401,headers:{get:()=> 'application/json'},json:async()=>({error:'Email or password is incorrect.',errors:{}})});
+ w.eval(script);
+ assert.ok($('splash-gate'));
+ assert.equal($('workspace'),null);
+ assert.equal($('directions-form'),null);
+ assert.equal($('map'),null);
+ assert.equal($('splash-flap').querySelectorAll('.flap-tile').length,15);
+ assert.match($('splash-clock').textContent,/PT|PST|PDT|UTC|GMT|\d\d:\d\d/);
+ $('email').value='commuter@example.com';
+ $('password').value='A long test passphrase!';
+ $('account-form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+ await tick();
+ assert.match($('account-error').textContent,/Email or password/);
+});

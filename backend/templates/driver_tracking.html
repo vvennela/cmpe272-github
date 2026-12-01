@@ -4,36 +4,58 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>Shuttle GPS · ShuttleScope</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   <script defer src="{{ url_for('static', filename='driver_tracking.js') }}"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to shuttle GPS</a>
 {% include '_header.html' %}
-<main id="main">
-  <section class="panel admin-section driver-panel" aria-labelledby="tracking-heading">
-    <h1 id="tracking-heading">Share shuttle GPS</h1>
-    {% if routes %}
-    <p class="subtitle">Start sharing at the first pickup and wait for the first GPS update before leaving. Keep this page open during the trip.</p>
-    <div class="driver-form">
-      <div>
-        <label for="tracking-route">Shuttle route</label>
-        <select id="tracking-route">
-          {% for route in routes %}
-          <option value="{{ route.id }}" data-shuttle="{{ route.shuttle_id }}">{{ route.name or ('Route ' ~ route.id) }} · {{ route.shuttle.name or ('Shuttle ' ~ route.shuttle_id) }} · {{ route.departure_time.strftime('%H:%M') }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="driver-actions">
-        <button id="tracking-start" class="button primary" type="button">Start sharing</button>
-        <button id="tracking-stop" class="button secondary" type="button" disabled>Stop sharing</button>
-      </div>
-      <p id="tracking-status" class="driver-status" role="status" aria-live="polite">GPS sharing is off.</p>
+
+<main id="main" class="editorial-main">
+  <section class="band band-forest driver-hero" aria-labelledby="tracking-heading">
+    <div class="band-inner">
+      <p class="chapter-kicker">Vehicle Telemetry</p>
+      <h1 id="tracking-heading">Share shuttle <em>GPS</em></h1>
+      <p class="subtitle">Broadcast live vehicle location along your assigned route for commuter arrival estimates.</p>
     </div>
-    {% else %}
-    <p class="empty">No active shuttle routes are assigned to you.</p>
-    {% endif %}
+  </section>
+
+  <section class="band band-parchment driver-band">
+    <div class="band-inner">
+      <div class="driver-panel">
+      {% if routes %}
+      <p class="driver-instruction">Start sharing at the first pickup and wait for the first GPS update before leaving. Keep this page open during the trip.</p>
+      <div class="driver-form">
+        <div>
+          <label for="tracking-route">Shuttle route</label>
+          <select id="tracking-route">
+            {% for route in routes %}
+            <option value="{{ route.id }}" data-shuttle="{{ route.shuttle_id }}">{{ route.name or ('Route ' ~ route.id) }} · {{ route.shuttle.name or ('Shuttle ' ~ route.shuttle_id) }} · {{ route.departure_time.strftime('%H:%M') }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="driver-actions">
+          <button id="tracking-start" class="button primary" type="button">Start sharing</button>
+          <button id="tracking-stop" class="button secondary" type="button" disabled>Stop sharing</button>
+        </div>
+        <p id="tracking-status" class="driver-status" role="status" aria-live="polite">GPS sharing is off.</p>
+      </div>
+      {% else %}
+      <p class="empty">No active shuttle routes are assigned to you.</p>
+      {% endif %}
+      </div>
+    </div>
   </section>
 </main>
+
+<footer class="band band-forest site-footer">
+  <div class="band-inner footer-inner">
+    <span>ShuttleScope <span aria-hidden="true">/</span> Driver Telemetry</span>
+    <span>Location stops automatically when you end the trip or close this page.</span>
+  </div>
+</footer>
 </body>
 </html>
