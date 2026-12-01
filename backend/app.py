@@ -20,7 +20,7 @@ def create_app(config=None):
     app = Flask(__name__)
     app.config.from_mapping(
         SQLALCHEMY_DATABASE_URI=database_url(),
-        SECRET_KEY=os.getenv("SECRET_KEY"), #changed from session_secret to secret_key
+        SECRET_KEY=os.getenv("SESSION_SECRET"), 
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true",

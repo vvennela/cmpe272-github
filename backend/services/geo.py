@@ -11,11 +11,13 @@ def distance_km(origin, target):
 
 def parse_lat_lng(lat_raw, lng_raw, *, required=True):
     """Validate latitude and longitude inputs and return floats or (None, None)."""
-    if lat_raw in (None, "") and lng_raw in (None, ""):
+    lat_empty = lat_raw is None or (isinstance(lat_raw, str) and not lat_raw.strip())
+    lng_empty = lng_raw is None or (isinstance(lng_raw, str) and not lng_raw.strip())
+    if lat_empty and lng_empty:
         if required:
             raise ValueError("Latitude and longitude are required.")
         return None, None
-    if lat_raw in (None, "") or lng_raw in (None, ""):
+    if lat_empty or lng_empty:
         raise ValueError("Provide both latitude and longitude.")
     if isinstance(lat_raw, bool) or isinstance(lng_raw, bool):
         raise ValueError("Coordinates must be valid numbers.")

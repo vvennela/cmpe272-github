@@ -1,5 +1,6 @@
 import re
 import unittest
+from unittest.mock import patch
 
 from backend.app import create_app
 from backend.database import db
@@ -105,3 +106,65 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
         self.assertEqual(prof.json["company"]["name"], "ShuttleScope HQ")
         self.assertEqual(prof.json["assignedRoute"]["availableSeats"], 11)
         self.assertEqual(prof.json["nearbyHubs"][0]["id"], hub1["id"])
+
+    def test_pickup_location_coordinate_validation_and_map_picker_markup(self):
+        csrf = self.login_as("admin@example.com", "Admin long passphrase!")
+        headers = {"X-CSRF-Token": csrf}
+
+        # Admin page renders vendored Leaflet picker assets and instructions.
+        admin_page = self.client.get("/admin")
+        self.assertEqual(admin_page.status_code, 200)
+        self.assertIn(b"vendor/leaflet.js", admin_page.data)
+        self.assertIn(b"vendor/leaflet.css", admin_page.data)
+        self.assertIn(b'id="location-picker-map"', admin_page.data)
+        self.assertIn(b"Click the map to select the pickup location.", admin_page.data)
+
+        # Without GOOGLE_MAPS_API_KEY, missing coordinates do not call Google geocoding.
+        self.app.config["GOOGLE_MAPS_API_KEY"] = ""
+        with patch("backend.services.google_maps.geocode_address") as mock_geo:
+            missing = self.client.post("/api/admin/locations", json={
+                "type": "BUS_STOP", "name": "No Coords Hub", "address": "123 Main St",
+                "latitude": None, "longitude": None,
+            }, headers=headers)
+            self.assertEqual(missing.status_code, 400)
+            self.assertIn("Click the map", missing.json["error"])
+            mock_geo.assert_not_called()
+
+        # Invalid coordinates are rejected clearly.
+        for bad_lat, bad_lng in ((91, -122), (-91, -122), (37, 181), (37, -181), ("abc", -122), (37, None)):
+            bad = self.client.post("/api/admin/locations", json={
+                "type": "BUS_STOP", "name": "Bad Hub", "address": "123 Main St",
+                "latitude": bad_lat, "longitude": bad_lng,
+            }, headers=headers)
+            self.assertEqual(bad.status_code, 400)
+
+        # Valid coordinates work without Google API key and appear in both admin list and public map network.
+        created = self.client.post("/api/admin/locations", json={
+            "type": "BART",
+            "name": "Sunnyvale Picker Hub",
+            "address": "121 W Evelyn Ave",
+            "latitude": 37.3781,
+            "longitude": -122.0307,
+            "parkingNotes": "Garage B",
+            "bikeParkingNotes": "Bike lockers near entrance",
+        }, headers=headers)
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json["location"]["parkingNotes"], "Garage B")
+        self.assertEqual(created.json["location"]["bikeParkingNotes"], "Bike lockers near entrance")
+
+        admin_list = self.client.get("/api/admin/locations").json["locations"]
+        self.assertTrue(any(loc["name"] == "Sunnyvale Picker Hub" for loc in admin_list))
+        map_network = self.client.get("/api/map/network").json["hubs"]
+        self.assertTrue(any(hub["name"] == "Sunnyvale Picker Hub" for hub in map_network))
+
+        # When GOOGLE_MAPS_API_KEY is configured and coords are omitted, geocoding works cleanly.
+        self.app.config["GOOGLE_MAPS_API_KEY"] = "configured-key"
+        with patch("backend.services.google_maps.geocode_address", return_value={"lat": 37.7929, "lng": -122.397}) as mock_geo:
+            geocoded = self.client.post("/api/admin/locations", json={
+                "type": "COMPANY",
+                "name": "Geocoded Campus",
+                "address": "1 Market St, San Francisco",
+            }, headers=headers)
+            self.assertEqual(geocoded.status_code, 201)
+            self.assertAlmostEqual(geocoded.json["location"]["latitude"], 37.7929, places=4)
+            mock_geo.assert_called_once()

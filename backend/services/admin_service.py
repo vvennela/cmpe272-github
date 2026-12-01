@@ -1,5 +1,6 @@
 from datetime import time
 
+from flask import current_app
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
 
 from backend.database import db
@@ -32,21 +33,23 @@ def _parse_time(value, field_name):
 
 
 def _resolve_coords(address, lat_raw, lng_raw, *, required=True):
-    """Use supplied coordinates or geocode the address via Places Text Search."""
+    """Use supplied coordinates directly or geocode only when a provider key is configured."""
     try:
         lat, lng = parse_lat_lng(lat_raw, lng_raw, required=False)
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     if lat is not None and lng is not None:
         return lat, lng
-    try:
-        geo = google_maps.geocode_address(address)
-    except (HTTPException, ValueError):
-        geo = None
-    if geo:
-        return geo["lat"], geo["lng"]
+    # Only call Google geocoding when GOOGLE_MAPS_API_KEY is configured.
+    if current_app.config.get("GOOGLE_MAPS_API_KEY"):
+        try:
+            geo = google_maps.geocode_address(address)
+        except (HTTPException, ValueError):
+            geo = None
+        if geo:
+            return geo["lat"], geo["lng"]
     if required:
-        raise BadRequest("Provide valid latitude and longitude (geocoding is unavailable).")
+        raise BadRequest("Click the map to select the pickup location or enter valid latitude and longitude.")
     return None, None
 
 

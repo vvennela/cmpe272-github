@@ -4,7 +4,9 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>ShuttleScope · Administration Portal</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script defer src="{{ url_for('static', filename='vendor/leaflet.js') }}"></script>
   <script defer src="{{ url_for('static', filename='admin.js') }}"></script>
 </head>
 <body>
@@ -82,9 +84,20 @@
         <input id="location-name" type="text" required>
         <label for="location-address">Address</label>
         <input id="location-address" type="text" required>
+        <div class="picker-block">
+          <label for="location-search-query">Find address on map (optional, OpenStreetMap)</label>
+          <div class="inline-form">
+            <input id="location-search-query" type="search" placeholder="Search street, station, or city">
+            <button id="location-search-btn" type="button" class="button secondary compact">Find on map</button>
+          </div>
+          <p id="location-search-status" class="small" role="status"></p>
+          <p class="picker-instruction">Click the map to select the pickup location.</p>
+          <div id="location-picker-map" class="picker-map" role="region" aria-label="Interactive map to pick pickup location coordinates"></div>
+          <p id="location-picker-coords" class="picker-coords" role="status">No coordinates selected yet.</p>
+        </div>
         <div class="coordinate-fields">
-          <div><label for="location-lat">Latitude (optional if geocoding works)</label><input id="location-lat" type="text" inputmode="decimal"></div>
-          <div><label for="location-lng">Longitude (optional if geocoding works)</label><input id="location-lng" type="text" inputmode="decimal"></div>
+          <div><label for="location-lat">Latitude</label><input id="location-lat" type="text" inputmode="decimal" placeholder="37.3781" aria-describedby="location-form-status"></div>
+          <div><label for="location-lng">Longitude</label><input id="location-lng" type="text" inputmode="decimal" placeholder="-122.0307" aria-describedby="location-form-status"></div>
         </div>
         <label for="location-parking">Parking notes</label>
         <input id="location-parking" type="text">

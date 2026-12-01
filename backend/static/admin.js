@@ -3,6 +3,7 @@
   const $ = (id) => document.getElementById(id);
   const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
   const state = { locations: [], shuttles: [], drivers: [], routes: [], employees: [] };
+  const picker = { map: null, marker: null, existingLayer: null, initialized: false, centered: false };
 
   const el = (tag, textValue, className) => {
     const node = document.createElement(tag);
@@ -256,6 +257,7 @@
       renderMonitoring();
       renderShuttles();
       renderLocations();
+      renderPickerExistingLocations(mon.company);
       renderRoutes();
       renderEmployees();
       $('admin-status').textContent = 'Operations loaded.';
@@ -263,6 +265,158 @@
       $('admin-status').textContent = err.message;
     }
   }
+
+  function validateCoordValue(raw, limit, label) {
+    const value = raw.trim();
+    if (!value) return { empty: true, valid: false, value: null, message: `${label} is required.` };
+    if (!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(value)) {
+      return { empty: false, valid: false, value: null, message: `${label} must be a valid number.` };
+    }
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < -limit || num > limit) {
+      return { empty: false, valid: false, value: null, message: `${label} must be between ${-limit} and ${limit}.` };
+    }
+    return { empty: false, valid: true, value: num, message: '' };
+  }
+
+  function setPickerCoords(lat, lng, { pan = true, syncInputs = true } = {}) {
+    const latText = Number(lat).toFixed(6);
+    const lngText = Number(lng).toFixed(6);
+    if (syncInputs) {
+      $('location-lat').value = latText;
+      $('location-lng').value = lngText;
+      $('location-lat').setAttribute('aria-invalid', 'false');
+      $('location-lng').setAttribute('aria-invalid', 'false');
+      $('location-form-status').textContent = '';
+    }
+    $('location-picker-coords').textContent = `Selected coordinates: ${latText}, ${lngText}`;
+    if (!picker.map || !window.L) return;
+    if (!picker.marker) {
+      picker.marker = L.marker([Number(lat), Number(lng)], { draggable: true }).addTo(picker.map);
+      picker.marker.on('dragend', () => {
+        const pos = picker.marker.getLatLng();
+        setPickerCoords(pos.lat, pos.lng, { pan: false, syncInputs: true });
+      });
+    } else {
+      picker.marker.setLatLng([Number(lat), Number(lng)]);
+    }
+    if (pan) {
+      picker.map.setView([Number(lat), Number(lng)], Math.max(picker.map.getZoom(), 14), { animate: false });
+    }
+  }
+
+  function clearPickerSelection() {
+    if (picker.marker && picker.map) {
+      picker.map.removeLayer(picker.marker);
+    }
+    picker.marker = null;
+    $('location-picker-coords').textContent = 'No coordinates selected yet.';
+  }
+
+  function renderPickerExistingLocations(company) {
+    if (!picker.map || !picker.existingLayer || !window.L) return;
+    picker.existingLayer.clearLayers();
+    state.locations.filter((loc) => loc.isActive).forEach((loc) => {
+      L.circleMarker([loc.latitude, loc.longitude], {
+        radius: 6,
+        color: '#086d68',
+        weight: 2,
+        fillColor: '#ffffff',
+        fillOpacity: 1,
+      }).bindTooltip(el('span', loc.name)).addTo(picker.existingLayer);
+    });
+    if (!picker.centered && !picker.marker) {
+      if (company && typeof company.latitude === 'number' && typeof company.longitude === 'number') {
+        picker.map.setView([company.latitude, company.longitude], 11, { animate: false });
+      }
+      picker.centered = true;
+    }
+  }
+
+  function initPickerMap() {
+    if (picker.initialized) return;
+    picker.initialized = true;
+    if (!window.L || !$('location-picker-map')) {
+      $('location-search-status').textContent = 'Map tiles unavailable; enter latitude and longitude manually.';
+      return;
+    }
+    picker.map = L.map('location-picker-map', { scrollWheelZoom: false }).setView([37.37, -121.95], 11);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(picker.map);
+    picker.existingLayer = L.layerGroup().addTo(picker.map);
+    picker.map.on('click', (event) => {
+      setPickerCoords(event.latlng.lat, event.latlng.lng, { pan: false, syncInputs: true });
+    });
+    setTimeout(() => picker.map?.invalidateSize(), 0);
+  }
+
+  function syncManualCoords() {
+    const latCheck = validateCoordValue($('location-lat').value, 90, 'Latitude');
+    const lngCheck = validateCoordValue($('location-lng').value, 180, 'Longitude');
+    $('location-lat').setAttribute('aria-invalid', String(!latCheck.empty && !latCheck.valid));
+    $('location-lng').setAttribute('aria-invalid', String(!lngCheck.empty && !lngCheck.valid));
+    if (latCheck.empty && lngCheck.empty) {
+      $('location-form-status').textContent = '';
+      clearPickerSelection();
+      return;
+    }
+    if (!latCheck.valid && !latCheck.empty) {
+      $('location-form-status').textContent = latCheck.message;
+      return;
+    }
+    if (!lngCheck.valid && !lngCheck.empty) {
+      $('location-form-status').textContent = lngCheck.message;
+      return;
+    }
+    if (latCheck.valid && lngCheck.valid) {
+      $('location-form-status').textContent = '';
+      setPickerCoords(latCheck.value, lngCheck.value, { pan: true, syncInputs: false });
+    }
+  }
+
+  async function searchAddressOnMap() {
+    const query = $('location-search-query').value.trim();
+    if (!query) {
+      $('location-search-status').textContent = 'Enter an address or station name to search.';
+      $('location-search-query').focus();
+      return;
+    }
+    $('location-search-status').textContent = 'Searching OpenStreetMap…';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`;
+      const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error('Search service unavailable.');
+      const results = await response.json();
+      if (!Array.isArray(results) || !results.length) {
+        $('location-search-status').textContent = 'No match found. Click the map or enter coordinates manually.';
+        return;
+      }
+      const match = results[0];
+      setPickerCoords(Number(match.lat), Number(match.lon), { pan: true, syncInputs: true });
+      if (!$('location-address').value.trim() && match.display_name) {
+        $('location-address').value = match.display_name;
+      }
+      $('location-search-status').textContent = `Found: ${match.display_name}`;
+    } catch (_err) {
+      $('location-search-status').textContent = 'Address search unavailable. Click the map or enter coordinates manually.';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  $('location-lat').addEventListener('input', syncManualCoords);
+  $('location-lng').addEventListener('input', syncManualCoords);
+  $('location-search-btn').addEventListener('click', searchAddressOnMap);
+  $('location-search-query').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      searchAddressOnMap();
+    }
+  });
 
   $('admin-refresh').addEventListener('click', loadAll);
   $('employee-search-form').addEventListener('submit', (e) => { e.preventDefault(); loadAll(); });
@@ -310,20 +464,50 @@
   $('location-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('location-form-status').textContent = '';
+    const name = $('location-name').value.trim();
+    const address = $('location-address').value.trim();
+    const latCheck = validateCoordValue($('location-lat').value, 90, 'Latitude');
+    const lngCheck = validateCoordValue($('location-lng').value, 180, 'Longitude');
+    $('location-name').setAttribute('aria-invalid', String(!name));
+    $('location-address').setAttribute('aria-invalid', String(!address));
+    $('location-lat').setAttribute('aria-invalid', String(!latCheck.valid));
+    $('location-lng').setAttribute('aria-invalid', String(!lngCheck.valid));
+
+    if (!name) {
+      $('location-form-status').textContent = 'Location name is required.';
+      $('location-name').focus();
+      return;
+    }
+    if (!address) {
+      $('location-form-status').textContent = 'Location address is required.';
+      $('location-address').focus();
+      return;
+    }
+    if (!latCheck.valid || !lngCheck.valid) {
+      $('location-form-status').textContent = (latCheck.empty || lngCheck.empty)
+        ? 'Click the map to select the pickup location or enter valid latitude and longitude.'
+        : (!latCheck.valid ? latCheck.message : lngCheck.message);
+      (!latCheck.valid ? $('location-lat') : $('location-lng')).focus();
+      return;
+    }
+
     try {
       await api('/api/admin/locations', {
         method: 'POST',
         body: JSON.stringify({
           type: $('location-type').value,
-          name: $('location-name').value,
-          address: $('location-address').value,
-          latitude: $('location-lat').value || null,
-          longitude: $('location-lng').value || null,
+          name,
+          address,
+          latitude: latCheck.value,
+          longitude: lngCheck.value,
           parkingNotes: $('location-parking').value,
           bikeParkingNotes: $('location-bike').value,
         }),
       });
       e.target.reset();
+      clearPickerSelection();
+      $('location-search-status').textContent = '';
+      $('location-form-status').textContent = 'Pickup location saved.';
       await loadAll();
     } catch (err) {
       $('location-form-status').textContent = err.message;
@@ -360,5 +544,6 @@
     }
   });
 
+  initPickerMap();
   loadAll();
 })();
