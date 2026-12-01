@@ -74,17 +74,6 @@ docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USE
 
 The sample loader skips existing networks and creates two hubs, one shuttle, and a route with three stops.
 
-If host port 5000 is occupied, create an ignored `compose.override.yaml`:
-
-```yaml
-services:
-  api:
-    ports:
-      - "127.0.0.1:5272:5000"
-```
-
-Then start with `docker compose up --build -d` and open `http://127.0.0.1:5272/`. Keep the API container port at `5000`.
-
 ## Tests
 
 No frontend build step is required. Run backend and frontend checks from the repository root:
@@ -100,7 +89,7 @@ npm run test:ui
 node --check backend/static/dashboard.js
 ```
 
-The dashboard uses the existing Flask API for pickup hubs, schedules, ordered stops, seat availability, stored shuttle positions, and nearest-hub lookup. No Google API key is needed for these features. Leaflet 1.9.4 is vendored with its license; the geographic background loads OpenStreetMap tiles and requires internet access.
+The dashboard uses one Google map for pickup hubs, scheduled stops, stored shuttle positions, address-lookup results and directions. Set a browser-restricted `GOOGLE_MAPS_BROWSER_API_KEY` with Maps JavaScript API enabled to display it. Hub lists, schedules, capacity and coordinate-based nearest-hub lookup still work without map access. Failed map loading has an explicit Retry map action; directions text remains usable when the server Routes key is available.
 
 Choose a hub to update the map and schedule. Use **Find my nearest hub** for a one-time browser location request, or expand **Use address or coordinates instead**. Enter a street address to geocode it with Google Places, or enter latitude and longitude directly. Coordinates and entered addresses are not persisted. Dashed map lines indicate stop order, not driving directions; positions are last reported and have no freshness timestamp. Seat availability is capacity minus assigned riders, not a booking guarantee. Schedule times are shown in Pacific time without implying dates of service.
 
@@ -126,11 +115,11 @@ Sessions expire after eight hours and use HttpOnly, SameSite=Lax cookies. All ac
 
 ## Directions to a pickup hub
 
-Select a hub, enter a starting address in **Directions to your hub**, choose Walk/Bike/Transit/Drive, and click **Get directions**. The dashboard displays estimated travel time, distance, instructions, warnings and a Google Maps navigation link. Changing the hub, address or mode clears the previous trip. The existing network map continues to show scheduled shuttle stops.
+Select a hub, enter a starting address in **Directions to your hub**, choose Walk/Bike/Transit/Drive, and click **Get directions**. The dashboard displays estimated travel time, distance, instructions, warnings and a Google Maps navigation link. Changing the hub, address or mode clears the previous trip. The route is drawn on the same network map as the hubs and shuttles. Dashed lines show scheduled stop order; solid lines show calculated directions. Use **View route on map** to return to it, or **View all** to fit the network and trip. Input/hub changes clear old trip geometry without removing the network.
 
-In the ignored `.env.local`, set `GOOGLE_MAPS_API_KEY` to your server key with Routes API enabled. To also draw the returned route inside the dashboard, set **a separate** `GOOGLE_MAPS_BROWSER_API_KEY` with Maps JavaScript API enabled, HTTP-referrer restrictions for your actual localhost/production URLs, and API restrictions to Maps JavaScript API. The browser key is intentionally public; never reuse the server key. Restart/recreate the API after changing environment variables. Without the browser key, text directions still work and the Google Maps link opens the map. Without the server key, directions show a setup message while the rest of the dashboard works.
+In the ignored `.env.local`, set `GOOGLE_MAPS_API_KEY` to your server key with Routes API enabled. For the shared network/directions map, set **a separate** `GOOGLE_MAPS_BROWSER_API_KEY` with Maps JavaScript API enabled, HTTP-referrer restrictions for your actual localhost/production URLs, and API restrictions to Maps JavaScript API. The browser key is intentionally public; never reuse the server key. Restart/recreate the API after changing environment variables. Without the browser key, text directions still work and the Google Maps link opens the map. Without the server key, directions show a setup message while the rest of the dashboard works.
 
-Google routes must be displayed on Google maps, so their geometry is never drawn on the OpenStreetMap network layer. Provider requirements: https://developers.google.com/maps/documentation/routes/policies. Google content is not saved in the database or browser storage. Public deployment also needs the provider-required public terms and privacy policies.
+All geographic overlays now use one Google map. The app loads the Maps JavaScript API once per page and reuses one map instance for hub selection, refresh, address lookup and directions. There is no second map or bundled map library. A dashboard page load now consumes a Google Dynamic Maps load, rather than waiting for a directions request. Keep API quotas appropriate for development and do not upgrade a free-trial billing account if paid usage is unwanted. `GOOGLE_MAPS_MAP_ID` optionally selects your own map ID; the default `DEMO_MAP_ID` supports local development with advanced markers. Provider requirements: https://developers.google.com/maps/documentation/routes/policies. Google content is not saved in the database or browser storage. Public deployment also needs the provider-required public terms and privacy policies.
 
 Frontend interaction tests: `npm ci`, then `npm run test:ui` (Node 22+). They mock Google and the API, so no credentials or billable requests are needed. Backend tests remain `python -m unittest discover -s tests -v`.
 
@@ -138,7 +127,7 @@ Frontend interaction tests: `npm ci`, then `npm run test:ui` (Node 22+). They mo
 
 Flask reads hubs, schedules, ordered stops, and last-reported shuttle coordinates from PostgreSQL. It calls Google Routes API and Places API (New) using a server key. Put `GOOGLE_MAPS_API_KEY` in the ignored `.env.local` file and enable those two APIs for the key.
 
-Start the API with `docker compose up --build -d` (Compose 2.24+). The default base URL is `http://localhost:5000/api/map`. For a database volume created with the original schema, run the additive migration:
+Start the API with `docker compose up --build -d` (Compose 2.24+). The default base URL is `http://localhost:5272/api/map`. For a database volume created with the original schema, run the additive migration:
 
 ```sh
 docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/migrations/001_hub_access.sql

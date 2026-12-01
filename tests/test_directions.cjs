@@ -10,6 +10,7 @@ const hub = { id: '1', name: 'Sunnyvale', address: 'Hub Road', type: 'BUS_STOP',
 const other = { ...hub, id: '2', name: 'Berryessa' };
 const route = { duration:'600s', distanceMeters:1200, polyline:{encodedPolyline:'test-path'}, warnings:['Use sidewalks.'], legs:[{steps:[{navigationInstruction:{instructions:'Walk north.'}},{transitDetails:{transitLine:{nameShort:'22'},stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'}}}}]}] };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+const networkRoute = { id:'10', hubId:'1', shuttleId:'5', capacity:24, riders:2, departure:'07:30:00', arrival:'08:25:00', stops:[{name:'Office',position:{lat:37.3361,lng:-121.8856}}] };
 async function setup(t, directionsResponse, browserMap = false) {
   const dom = new JSDOM(html, { url:'http://localhost/?hub=1', runScripts:'outside-only' });
   t.after(() => dom.window.close());
@@ -18,29 +19,39 @@ async function setup(t, directionsResponse, browserMap = false) {
   const calls = [];
   w.fetch = async (url, options = {}) => {
     calls.push({url,options});
-    if (url.endsWith('/network')) return {ok:true,json:async()=>({hubs:[hub,other],routes:[]})};
-    if (url.endsWith('/shuttles')) return {ok:true,json:async()=>({shuttles:[]})};
+    if (url.endsWith('/network')) return {ok:true,json:async()=>({hubs:[hub,other],routes:[networkRoute]})};
+    if (url.endsWith('/shuttles')) return {ok:true,json:async()=>({shuttles:[{id:'5',position:{lat:37.36,lng:-122.02}}]})};
     return directionsResponse ? directionsResponse(url, options) : {ok:true,json:async()=>({routes:[route]})};
   };
   const $ = (id) => w.document.getElementById(id);
-  // No external resources or browser credentials are loaded by these DOM tests.
-  w.document.querySelector('.directions-panel').dataset.browserKey = '';
-  const maps = { polylines:[] };
-  if (browserMap) {
+  // All Google classes and network calls are mocked; no keys or billable requests.
+  $('map').dataset.browserKey = browserMap === 'loading' ? 'test-browser-key' : '';
+  $('map').dataset.mapId = 'DEMO_MAP_ID';
+  const maps = { polylines:[], markers:[], instances:[] };
+  function installGoogle() {
     w.google = {maps:{
-      Map:class { fitBounds(bounds) { maps.bounds = bounds; } },
+      Map:class { constructor(element,options){ this.element=element;this.options=options;maps.instances.push(this); } fitBounds(bounds){maps.bounds=bounds;} },
       LatLngBounds:class { constructor(){this.points=[];} extend(point){this.points.push(point);} },
-      Polyline:class { constructor(options){maps.polylines.push(options);} setMap(value){maps.removed=value;} },
+      Polyline:class { constructor(options){Object.assign(this,options);maps.polylines.push(this);} setMap(value){this.map=value;} },
+      InfoWindow:class { setContent(content){maps.info=content;} open(options){maps.infoAnchor=options.anchor;} close(){} },
+      marker:{AdvancedMarkerElement:class { constructor(options){Object.assign(this,options);this.listeners={};maps.markers.push(this);} append(content){this.content=content;this.firstElementChild=content;} addEventListener(event,listener){this.listeners[event]=listener;} removeEventListener(event){delete this.listeners[event];} }},
+      event:{clearInstanceListeners(){}},
       geometry:{encoding:{decodePath:()=>[hub.position,other.position]}}
     }};
   }
+  if (browserMap === true) installGoogle();
   w.eval(script); await tick(); await tick();
   function submit(address = '1 Main St', mode = 'WALK') {
     $('directions-origin').value = address;
     w.document.querySelector(`input[value="${mode}"]`).checked = true;
     $('directions-form').dispatchEvent(new w.Event('submit',{cancelable:true}));
   }
-  return {w,$,calls,submit,maps};
+  function finishGoogleLoad() {
+    const tag = w.document.querySelector('script[src*="maps.googleapis.com"]');
+    const callback = new URL(tag.src).searchParams.get('callback');
+    installGoogle(); w[callback]();
+  }
+  return {w,$,calls,submit,maps,installGoogle,finishGoogleLoad};
 }
 
 test('street address is submitted alongside coordinate lookup',async(t)=>{
@@ -77,16 +88,18 @@ test('shows duration, distance, instructions, warnings and a safe Google navigat
   assert.match($('directions-results').textContent,/Take 22 from A to B/);
   assert.match($('directions-results').textContent,/Use sidewalks/);
   assert.equal(new URL($('directions-results').querySelector('a').href).hostname,'www.google.com');
-  assert.match($('directions-map-status').textContent,/Route map unavailable/);
+  assert.match($('directions-map-status').textContent,/map is unavailable/);
   assert.equal($('get-directions').disabled,false);
 });
 
 test('draws returned geometry on Google Maps when available',async(t)=>{
   const {$,submit,maps}=await setup(t,null,true);
   submit(); await tick(); await tick();
-  assert.equal($('directions-map').hidden,false);
-  assert.equal(maps.polylines.length,1);
-  assert.equal(maps.polylines[0].path.length,2);
+  assert.equal($('show-route').hidden,false);
+  assert.equal(maps.instances.length,1);
+  const drawn=maps.polylines.find(line=>line.strokeWeight===5);
+  assert.equal(drawn.path.length,2);
+  assert.equal(drawn.map,maps.instances[0]);
   assert.equal(maps.bounds.points.length,2);
 });
 
@@ -134,4 +147,74 @@ test('instructions are text rather than executable HTML',async(t)=>{
   submit();await tick();
   assert.equal($('directions-results').querySelectorAll('img').length,0);
   assert.match($('directions-results').textContent,/<img/);
+});
+
+test('network markers and scheduled stops use one shared Google map',async(t)=>{
+  const {maps,w}=await setup(t,null,true);
+  assert.equal(maps.instances.length,1);
+  assert.equal(maps.instances[0].element.id,'map');
+  assert.ok(maps.markers.some(marker=>marker.title==='Stop: Office'));
+  assert.ok(maps.markers.some(marker=>marker.title.startsWith('Shuttle 5')));
+  const hubMarker=maps.markers.find(marker=>marker.title==='Select Berryessa');
+  hubMarker.listeners['gmp-click']();
+  assert.match(w.document.getElementById('schedule').textContent,/No shuttles scheduled/);
+  assert.equal(maps.instances.length,1);
+  assert.ok(hubMarker.content.className.includes('selected'));
+  assert.equal(maps.markers.filter(marker=>marker.title==='Select Berryessa').length,1);
+});
+
+test('directions reuse the network map and clear when travel mode changes',async(t)=>{
+  const {$,w,submit,maps}=await setup(t,null,true);
+  submit();await tick();await tick();
+  const path=maps.polylines.find(line=>line.strokeWeight===5);
+  assert.equal(path.map,maps.instances[0]);
+  assert.equal(maps.instances.length,1);
+  assert.equal($('show-route').hidden,false);
+  w.document.querySelector('input[value="DRIVE"]').dispatchEvent(new w.Event('change'));
+  assert.equal(path.map,null);
+  assert.equal($('show-route').hidden,true);
+  assert.ok(maps.markers.find(marker=>marker.title==='Select Sunnyvale').map);
+});
+
+test('a slow SDK load is shared and a stale trip is not drawn after hub selection',async(t)=>{
+  const {$,w,submit,maps,finishGoogleLoad}=await setup(t,null,'loading');
+  submit();await tick();
+  assert.equal(w.document.querySelectorAll('script[src*="maps.googleapis.com"]').length,1);
+  w.document.querySelectorAll('.hub-card')[1].click();
+  finishGoogleLoad();await tick();await tick();
+  assert.equal(maps.instances.length,1);
+  assert.equal(maps.polylines.filter(line=>line.strokeWeight===5).length,0);
+  assert.equal($('show-route').hidden,true);
+  assert.match($('directions-destination').textContent,/Berryessa/);
+});
+
+test('map failures preserve schedules and a retry can recover',async(t)=>{
+  const {$,w,maps,installGoogle}=await setup(t,null,'loading');
+  w.document.querySelector('script[src*="maps.googleapis.com"]').onerror();await tick();await tick();
+  assert.match($('map-status').textContent,/could not load/);
+  assert.match($('schedule').textContent,/22 seats available/);
+  assert.equal($('fit-map').disabled,true);
+  assert.equal($('retry-map').disabled,false);
+  installGoogle();$('retry-map').click();await tick();await tick();
+  assert.equal(maps.instances.length,1);
+  assert.equal($('retry-map').hidden,true);
+  assert.equal($('fit-map').disabled,false);
+});
+
+test('address lookup plots its returned location on the shared map',async(t)=>{
+  const origin={lat:37.38,lng:-122.01,formattedAddress:'1 Main St, Test City'};
+  const {$,w,maps}=await setup(t,async()=>({ok:true,json:async()=>({hub:other,distanceKm:5,origin})}),true);
+  $('nearest-address').value='1 Main St';
+  $('street-address').dispatchEvent(new w.Event('submit',{cancelable:true}));await tick();await tick();
+  assert.equal(maps.instances.length,1);
+  const marker=maps.markers.find(item=>item.title===origin.formattedAddress);
+  assert.equal(marker.position.lat,origin.lat);
+  assert.equal(marker.map,maps.instances[0]);
+});
+
+test('refreshing network data does not create a second map',async(t)=>{
+  const {$,maps}=await setup(t,null,true);
+  $('refresh').click();await tick();await tick();
+  assert.equal(maps.instances.length,1);
+  assert.equal(maps.markers.filter(marker=>marker.title.startsWith('Select ')).length,2);
 });

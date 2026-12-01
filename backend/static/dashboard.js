@@ -5,14 +5,12 @@
   const theme = getComputedStyle(document.documentElement);
   const color = (name) => theme.getPropertyValue(`--${name}`).trim();
   const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
-  let map, layers, userLayer, tileErrors = 0;
   const text = (tag, value, className) => {
     const element = document.createElement(tag);
     element.textContent = value;
     if (className) element.className = className;
     return element;
   };
-  const latLng = (position) => [position.lat, position.lng];
   const time = (value) => {
     const [hours, minutes] = value.split(':');
     const hour = Number(hours);
@@ -37,51 +35,156 @@
       throw error;
     } finally { clearTimeout(timer); }
   }
-  function initMap() {
-    if (!window.L) {
-      $('map-status').textContent = 'The map could not load. Hub details and schedules are available below.';
-      $('fit-map').disabled = true;
-      return;
-    }
-    map = L.map('map', { scrollWheelZoom: false }).setView([37.37, -121.95], 11);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).on('tileerror', () => {
-      tileErrors += 1;
-      if (tileErrors >= 3) $('map-status').textContent = 'Map background unavailable. Network markers and schedules are still available.';
-    }).on('tileload', () => {
-      tileErrors = 0;
-      $('map-status').textContent = '';
-    }).addTo(map);
-    layers = L.layerGroup().addTo(map);
-    userLayer = L.layerGroup().addTo(map);
+  const mapState = { maps: null, instance: null, sdkPromise: null, ready: null, attempt: 0, overlays: [], hubs: new Map(), handlers: new WeakMap(), origin: null, info: null };
+  function mapFailure(message) {
+    $('map-status').textContent = message;
+    $('fit-map').disabled = true;
+    $('retry-map').hidden = false;
+    $('retry-map').disabled = false;
+    $('show-route').hidden = true;
+    if (directions.path) $('directions-map-status').textContent = 'The map is unavailable. Your travel instructions are still available below.';
+    $('map').replaceChildren(text('p', 'Map unavailable', 'map-placeholder'));
+  }
+  function loadGoogleMaps() {
+    const available = window.google?.maps;
+    if (available?.Map && available.marker?.AdvancedMarkerElement && available.geometry?.encoding) return Promise.resolve(available);
+    if (mapState.sdkPromise) return mapState.sdkPromise;
+    const key = $('map').dataset.browserKey;
+    if (!key) return Promise.reject(new Error('The map is unavailable. You can still choose hubs, view schedules, and read directions.'));
+    mapState.sdkPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      const callback = `shuttleScopeMapReady${++mapState.attempt}`;
+      const timer = setTimeout(fail, 12000);
+      function fail() {
+        clearTimeout(timer);
+        delete window[callback];
+        script.remove();
+        mapState.sdkPromise = null;
+        reject(new Error('The map could not load. Check your connection and try Retry map.'));
+      }
+      window[callback] = () => {
+        clearTimeout(timer);
+        delete window[callback];
+        resolve(window.google.maps);
+      };
+      script.async = true;
+      script.onerror = fail;
+      script.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams({ key, loading: 'async', callback, libraries: 'geometry,marker', v: 'quarterly', language: 'en', region: 'US' })}`;
+      document.head.append(script);
+    });
+    return mapState.sdkPromise;
+  }
+  function fitPoints(points) {
+    if (!mapState.instance || !points.length) return;
+    const bounds = new mapState.maps.LatLngBounds();
+    points.forEach((point) => bounds.extend(point));
+    mapState.instance.fitBounds(bounds, 40);
   }
   function fitMap() {
-    if (!map) return;
-    const points = [...state.hubs, ...state.shuttles, ...state.routes.flatMap((route) => route.stops)].map((item) => latLng(item.position));
-    if (points.length) map.fitBounds(points, { padding: [45, 45], maxZoom: 13, animate: false });
+    fitPoints([
+      ...state.hubs.map((hub) => hub.position),
+      ...state.shuttles.map((shuttle) => shuttle.position),
+      ...state.routes.flatMap((route) => route.stops.map((stop) => stop.position)),
+      ...(directions.path || []),
+      ...(mapState.origin ? [mapState.origin] : []),
+    ]);
   }
-  function renderMap(fit = false) {
-    if (!map) return;
-    layers.clearLayers();
-    const chosenRoutes = state.routes.filter((route) => route.hubId === state.selected);
-    chosenRoutes.forEach((route) => {
-      const hub = state.hubs.find((item) => item.id === route.hubId);
-      if (!hub) return;
-      const points = [latLng(hub.position), ...route.stops.map((stop) => latLng(stop.position))];
-      L.polyline(points, { color: color('brand'), weight: 3, dashArray: '7 7', opacity: 0.7 }).addTo(layers);
-      route.stops.forEach((stop) => L.circleMarker(latLng(stop.position), { radius: 6, color: color('brand'), weight: 2, fillColor: color('surface'), fillOpacity: 1 }).bindTooltip(text('span', stop.name)).addTo(layers));
+  function addMarker(position, title, content, onClick, zIndex = 30) {
+    const marker = new mapState.maps.marker.AdvancedMarkerElement({ map: mapState.instance, position, title, gmpClickable: true, zIndex, anchorTop: '-50%' });
+    marker.append(content);
+    const handler = onClick || (() => {
+      mapState.info.setContent(text('span', title));
+      mapState.info.open({ map: mapState.instance, anchor: marker });
+    });
+    marker.addEventListener('gmp-click', handler);
+    mapState.handlers.set(marker, handler);
+    return marker;
+  }
+  function removeOverlay(overlay) {
+    if (typeof overlay.setMap === 'function') overlay.setMap(null);
+    else overlay.map = null;
+    const handler = mapState.handlers.get(overlay);
+    if (handler) overlay.removeEventListener('gmp-click', handler);
+    mapState.handlers.delete(overlay);
+    mapState.maps.event.clearInstanceListeners(overlay);
+  }
+  function clearOverlays() {
+    mapState.overlays.forEach(removeOverlay);
+    mapState.overlays = [];
+  }
+  function renderMap() {
+    if (!mapState.instance) return;
+    clearOverlays();
+    mapState.info?.close();
+    const hubIds = new Set(state.hubs.map((hub) => hub.id));
+    mapState.hubs.forEach((marker, id) => {
+      if (!hubIds.has(id)) {
+        removeOverlay(marker);
+        mapState.hubs.delete(id);
+      }
     });
     state.hubs.forEach((hub) => {
-      const icon = L.divIcon({ className: '', html: `<span class="hub-marker${hub.id === state.selected ? ' selected' : ''}">H</span>`, iconSize: [30, 30], iconAnchor: [15, 15] });
-      L.marker(latLng(hub.position), { icon, title: `Select ${hub.name}`, alt: hub.name, keyboard: true }).bindTooltip(text('span', hub.name)).on('click', () => selectHub(hub.id)).addTo(layers);
+      const className = `hub-marker${hub.id === state.selected ? ' selected' : ''}`;
+      const marker = mapState.hubs.get(hub.id);
+      if (marker) {
+        marker.position = hub.position;
+        marker.title = `Select ${hub.name}`;
+        marker.firstElementChild.className = className;
+        marker.zIndex = hub.id === state.selected ? 100 : 50;
+      } else {
+        mapState.hubs.set(hub.id, addMarker(hub.position, `Select ${hub.name}`, text('span', 'H', className), () => selectHub(hub.id), hub.id === state.selected ? 100 : 50));
+      }
     });
-    state.shuttles.forEach((shuttle) => {
-      const icon = L.divIcon({ className: '', html: '<span class="shuttle-marker">↗</span>', iconSize: [30, 30], iconAnchor: [15, 15] });
-      L.marker(latLng(shuttle.position), { icon, title: `Shuttle ${shuttle.id} · Last reported position`, keyboard: true }).bindPopup(text('span', `Shuttle ${shuttle.id} · Last reported position. Position time unavailable.`)).addTo(layers);
+    state.routes.filter((route) => route.hubId === state.selected).forEach((route) => {
+      const hub = state.hubs.find((item) => item.id === route.hubId);
+      if (!hub) return;
+      mapState.overlays.push(new mapState.maps.Polyline({ map: mapState.instance, path: [hub.position, ...route.stops.map((stop) => stop.position)], strokeOpacity: 0, icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: color('brand'), strokeOpacity: 0.65, scale: 3 }, offset: '0', repeat: '12px' }] }));
+      route.stops.forEach((stop) => mapState.overlays.push(addMarker(stop.position, `Stop: ${stop.name}`, text('span', '', 'map-stop-marker'))));
     });
-    if (fit) fitMap();
+    state.shuttles.forEach((shuttle) => mapState.overlays.push(addMarker(shuttle.position, `Shuttle ${shuttle.id} · Last reported position. Position time unavailable.`, text('span', 'S', 'shuttle-marker'), null, 40)));
+    const origin = directions.path?.[0] || mapState.origin;
+    if (origin) mapState.overlays.push(addMarker(origin, directions.path ? 'Directions starting point' : (origin.formattedAddress || 'Your selected location'), text('span', 'Y', 'map-origin-marker')));
+    if (directions.path) mapState.overlays.push(new mapState.maps.Polyline({ map: mapState.instance, path: directions.path, strokeColor: color('brand'), strokeWeight: 5, strokeOpacity: 0.95, zIndex: 10 }));
+  }
+  async function initMap() {
+    if (mapState.instance) return mapState.instance;
+    if (mapState.ready) return mapState.ready;
+    $('retry-map').disabled = true;
+    $('map-status').textContent = 'Loading map…';
+    mapState.ready = (async () => {
+      try {
+        const maps = await loadGoogleMaps();
+        mapState.maps = maps;
+        window.gm_authFailure = () => {
+          clearOverlays();
+          mapState.hubs.forEach(removeOverlay);
+          mapState.hubs.clear();
+          mapState.instance = null;
+          mapState.ready = null;
+          mapFailure('Google Maps access is unavailable. Check the map setup, then try Retry map. Hubs and schedules still work.');
+        };
+        mapState.instance = new maps.Map($('map'), { center: { lat: 37.37, lng: -121.95 }, zoom: 11, maxZoom: 18, mapId: $('map').dataset.mapId || 'DEMO_MAP_ID', mapTypeControl: false, streetViewControl: false, gestureHandling: 'cooperative' });
+        mapState.info = new maps.InfoWindow();
+        renderMap();
+        fitMap();
+        $('fit-map').disabled = false;
+        $('retry-map').hidden = true;
+        $('map-status').textContent = '';
+        if (directions.path) {
+          $('show-route').hidden = false;
+          $('show-route').disabled = false;
+          $('directions-map-status').textContent = 'Your route is shown on the shuttle map above.';
+        }
+        return mapState.instance;
+      } catch (error) {
+        mapState.instance = null;
+        mapFailure(error.message);
+        return null;
+      }
+    })();
+    const result = await mapState.ready;
+    mapState.ready = null;
+    return result;
   }
   function renderHubs() {
     $('hub-count').textContent = state.hubs.length;
@@ -162,8 +265,9 @@
     // Keep keyboard focus on the equivalent hub button when rendering selection.
     const focusedHub = document.activeElement.closest?.('.hub-card');
     const index = focusedHub ? [...$('hub-list').children].indexOf(focusedHub) : -1;
-    renderHubs(); renderSchedule(); renderMap();
+    renderHubs(); renderSchedule();
     updateDirectionsHub(state.hubs.find((hub) => hub.id === id));
+    renderMap();
     if (index >= 0) $('hub-list').children[index]?.focus({ preventScroll: true });
     if (announce) {
       const hub = state.hubs.find((item) => item.id === id);
@@ -221,11 +325,9 @@
       const resolvedOrigin = result.origin || position;
       const originLabel = resolvedOrigin.formattedAddress ? `Address: ${resolvedOrigin.formattedAddress}. ` : '';
       $('location-status').textContent = `${originLabel}${result.hub.name} is ${number.format(result.distanceKm)} km away in a straight line.`;
-      if (map) {
-        userLayer.clearLayers();
-        L.circleMarker(latLng(resolvedOrigin), { radius: 7, color: color('ink'), fillColor: color('surface'), fillOpacity: 1 }).bindTooltip(text('span', resolvedOrigin.formattedAddress || 'Your selected location')).addTo(userLayer);
-        map.fitBounds([latLng(resolvedOrigin), latLng(result.hub.position)], { padding: [55, 55], maxZoom: 14, animate: false });
-      }
+      mapState.origin = resolvedOrigin;
+      renderMap();
+      fitPoints([resolvedOrigin, result.hub.position]);
     } catch (error) {
       if (version === state.nearestVersion) $('location-status').textContent = error.message;
     } finally {
@@ -234,6 +336,13 @@
   }
   $('refresh').addEventListener('click', loadNetwork);
   $('fit-map').addEventListener('click', fitMap);
+  $('retry-map').addEventListener('click', () => { void initMap(); });
+  $('show-route').addEventListener('click', () => {
+    if (!directions.path || !mapState.instance) return;
+    fitPoints(directions.path);
+    $('map-heading').scrollIntoView({ behavior: 'auto', block: 'start' });
+    $('map-heading').focus({ preventScroll: true });
+  });
   $('locate').addEventListener('click', () => {
     if (state.nearestBusy) return;
     if (!navigator.geolocation) {
@@ -289,20 +398,20 @@
     findNearest({ address }, version);
   });
   // Directions belong to the selected hub and input values, never to a stale response.
-  const directions = { hub: null, signature: '', version: 0, controller: null, pending: false, map: null, line: null, mapsPromise: null };
+  const directions = { hub: null, signature: '', version: 0, controller: null, pending: false, path: null };
   function directionsMessage(message, error = false) {
     $('directions-status').textContent = message;
     $('directions-status').classList.toggle('error', error);
   }
-  function clearDirections(message) {
+  function clearDirections(message, redraw = true) {
     directions.version += 1;
     directions.controller?.abort();
     directions.pending = false;
     $('directions-form').setAttribute('aria-busy', 'false');
     $('get-directions').disabled = !directions.hub;
-    directions.line?.setMap(null);
-    directions.line = null;
-    $('directions-map').hidden = true;
+    directions.path = null;
+    $('show-route').hidden = true;
+    if (redraw) renderMap();
     $('directions-map-status').textContent = '';
     $('directions-results').replaceChildren(text('p', 'Enter a starting address to see travel time, distance, and directions to the selected hub.', 'empty'));
     directionsMessage(message);
@@ -313,66 +422,31 @@
     $('directions-destination').textContent = hub ? `To: ${hub.name}` : 'Choose a pickup hub above.';
     if (signature !== directions.signature) {
       directions.signature = signature;
-      clearDirections(hub ? 'Ready for your starting address.' : 'Select a hub to get started.');
+      clearDirections(hub ? 'Ready for your starting address.' : 'Select a hub to get started.', false);
     }
     $('get-directions').disabled = !hub || directions.pending;
-  }
-  function loadGoogleMap() {
-    if (window.google?.maps?.Map) return Promise.resolve(window.google.maps);
-    if (directions.mapsPromise) return directions.mapsPromise;
-    const key = document.querySelector('.directions-panel').dataset.browserKey;
-    if (!key) return Promise.reject(new Error('Route map unavailable here. Use the Google Maps link to view your trip.'));
-    directions.mapsPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      const timer = setTimeout(() => fail(), 12000);
-      function fail() {
-        clearTimeout(timer);
-        script.remove();
-        directions.mapsPromise = null;
-        reject(new Error('The route map could not load. Use the Google Maps link or get directions again to retry.'));
-      }
-      window.shuttleScopeGoogleReady = () => {
-        clearTimeout(timer);
-        resolve(window.google.maps);
-      };
-      window.gm_authFailure = () => {
-        fail();
-        $('directions-map').hidden = true;
-        $('directions-map-status').textContent = 'The route map is unavailable. Use the Google Maps link to view your trip.';
-      };
-      script.async = true;
-      script.onerror = fail;
-      const params = new URLSearchParams({ key, loading: 'async', callback: 'shuttleScopeGoogleReady', libraries: 'geometry', v: 'quarterly', language: 'en', region: 'US' });
-      script.src = `https://maps.googleapis.com/maps/api/js?${params}`;
-      document.head.append(script);
-    });
-    return directions.mapsPromise;
   }
   async function drawDirections(route, version) {
     const encoded = route.polyline?.encodedPolyline;
     if (!encoded) {
-      $('directions-map-status').textContent = 'No map path was returned. Travel details are available above.';
+      $('directions-map-status').textContent = 'No map path was returned. Your travel instructions are still available.';
       return;
     }
-    $('directions-map-status').textContent = 'Loading route map…';
+    $('directions-map-status').textContent = 'Adding your route to the shuttle map…';
     try {
-      const maps = await loadGoogleMap();
+      const sharedMap = await initMap();
       if (version !== directions.version) return;
-      const path = maps.geometry.encoding.decodePath(encoded);
-      if (path.length < 2) throw new Error('The route map path is unavailable. Use the Google Maps link to view your trip.');
-      $('directions-map').hidden = false;
-      if (!directions.map) directions.map = new maps.Map($('directions-map'), { center: directions.hub.position, zoom: 12, mapTypeControl: false, streetViewControl: false, gestureHandling: 'cooperative' });
-      directions.line?.setMap(null);
-      directions.line = new maps.Polyline({ map: directions.map, path, strokeColor: color('brand'), strokeWeight: 5, strokeOpacity: 0.9 });
-      const bounds = new maps.LatLngBounds();
-      path.forEach((point) => bounds.extend(point));
-      directions.map.fitBounds(bounds, 35);
-      $('directions-map-status').textContent = '';
+      if (!sharedMap) throw new Error('The map is unavailable. Read the directions below or use the Google Maps link.');
+      const path = mapState.maps.geometry.encoding.decodePath(encoded);
+      if (path.length < 2) throw new Error('The route path is unavailable. Use the Google Maps link for navigation.');
+      directions.path = path;
+      renderMap();
+      fitPoints(path);
+      $('directions-map-status').textContent = 'Your route is shown on the shuttle map above.';
+      $('show-route').hidden = false;
+      $('show-route').disabled = false;
     } catch (error) {
-      if (version === directions.version) {
-        $('directions-map').hidden = true;
-        $('directions-map-status').textContent = error.message;
-      }
+      if (version === directions.version) $('directions-map-status').textContent = error.message;
     }
   }
   function renderDirections(route, hub, origin, mode) {
@@ -466,7 +540,6 @@
   window.addEventListener('offline', () => setStatus('You are offline. Showing any previously loaded network. Reconnect and refresh to update.', true));
   $('refresh').disabled = false;
   $('locate').disabled = false;
-  $('fit-map').disabled = false;
-  initMap();
+  void initMap();
   loadNetwork();
 })();

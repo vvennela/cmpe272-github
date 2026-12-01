@@ -44,7 +44,7 @@ A product surface for South Bay commuters choosing a pickup hub and checking a s
 
 North Star: station wayfinding, with a quiet teal network line linking pickup, stops, and arrival. The selected hub drives the map and schedule together. Avoid marketing hero imagery, unrelated metric cards, and claims of real-time tracking. The commuter dashboard defines the shared visual language; account screens reuse its panels, buttons, typography and header.
 
-Runtime ownership: backend/static/dashboard.css :root is the canonical token source. Frontmatter mirrors those variables by the same names; typography roles map to --font-body, --font-display, --font-data, DEFAULT radius maps to --radius. Leaflet feature styles read brand, ink and surface tokens from computed style, keeping the map synchronized with CSS. Update the documentation and runtime together. No build-time adapter or alternate theme.
+Runtime ownership: backend/static/dashboard.css :root is the canonical token source. Frontmatter mirrors those variables by the same names; typography roles map to --font-body, --font-display, --font-data, DEFAULT radius maps to --radius. Google map feature styles read brand, ink and surface tokens from computed style, keeping the map synchronized with CSS. Update the documentation and runtime together. No build-time adapter or alternate theme.
 
 ## Colors
 
@@ -74,16 +74,16 @@ Canonical feedback: #network-status for loading/refresh/network errors; #locatio
 
 Hub buttons use aria-pressed and preserve keyboard focus when selected. A committed hub is shareable through ?hub=. Coordinates and browser location are transient; never stored in URLs or localStorage. Location is requested only by an explicit action and sent only to the same-origin nearest-hub endpoint. Manual coordinates provide a permission-independent alternative.
 
-Map markers mirror readable hub/schedule lists. View all and zoom buttons provide alternatives to dragging. Tile failures retain overlay markers and show recovery text. Dashed lines show stop order, not computed roads. Positions have no timestamps in the API, so the interface explicitly says last reported and time unavailable. Capacity minus assigned riders is an estimate of availability, not a reservation.
+Map markers mirror readable hub/schedule lists. View all and zoom buttons provide alternatives to dragging. Map access/load failures preserve hub and schedule lists, show an inline error and offer Retry map. Dashed lines show stop order, not computed roads. Positions have no timestamps in the API, so the interface explicitly says last reported and time unavailable. Capacity minus assigned riders is an estimate of availability, not a reservation.
 
-Motion is limited to 150ms button color feedback; reduced motion disables transitions and map fitting is unanimated. All dynamic data is inserted with textContent, including Leaflet tooltip/popup nodes.
+Motion is limited to 150ms button color feedback; reduced motion disables app-owned transitions; map viewport behavior is owned by Google Maps. All dynamic data is inserted with textContent, including Google map marker and info-window content.
 
 ## Do's and Don'ts
 
 - Do keep selection synchronized across hubs, map and schedule.
 - Do provide loading, error, empty and partial-data recovery in the same panel structure.
 - Don't label stored coordinates live or invent GPS freshness, route roads, or operating days.
-- Don't expose the server Google API key. Core network features work without Google; optional directions use separate server and browser keys.
+- Don't expose the server Google API key. Hub/schedule lists and coordinate lookup remain available without map access; map rendering uses a separate restricted browser key.
 
 ### Canonical UI Map
 
@@ -98,7 +98,9 @@ The directions panel extends the same flat panel, action, error, and input syste
 
 The selected hub determines the destination. Hub/location changes, address edits, or mode changes abort outstanding work and clear old directions. Versions guard both API responses and asynchronous map loading; repeated submit is blocked. A successful refresh of an unchanged hub preserves directions. Request errors retain the address for retry. Empty routes and missing instructions have explicit recovery copy. Inline #directions-status and #directions-error announce results/errors; blank address validation focuses the input. Addresses are not stored in application state outside the current page or persisted in browser storage/URLs; explicit Google Maps navigation links carry the origin to Google. The form explains Google receives the address.
 
-Provider contract: Google Routes results appear in an attributed directions container. Its optional geographic route is rendered only on a separate Google Map, never on the OpenStreetMap network layer (https://developers.google.com/maps/documentation/routes/policies). The server Routes key remains private; only a distinct public browser-restricted Maps JavaScript key reaches the template. Google Maps loads on demand after route success and has independent failure/timeout recovery without removing instructions. The baseline map, schedules, and nearest-hub lookup remain independent of both keys. Runtime browser tests must cover the configured Google map as well as the text-only fallback before public release.
+Provider contract: one Google map owns the network, address-lookup positions and calculated routes. The server Routes/Places key remains private; the browser-restricted Maps JavaScript key is exposed only as intended for that SDK. The SDK loads once on dashboard startup and a shared initialization promise prevents duplicate maps during simultaneous requests. Google attribution remains visible. Map load failures do not block the lists or instructions, and a retry recovers in place. Solid route geometry is cleared when hub/origin/mode changes; dashed stop-order lines remain distinct. The View route on map action fits the current trip, scrolls to the map heading and moves focus there. View all fits network, lookup location and any current route.
+
+Advanced markers use descriptive titles, native gmp-click events and the shared palette. Hub markers persist across selection/refresh to preserve marker focus. Other overlays and their listeners are cleaned up when replaced. Network markers and trip geometry share the same map; no map elements are duplicated in the directions panel. Google map loads now happen at dashboard entry; this usage change is documented in README.md. Existing local keys continue to work. A production map ID can be configured; local development defaults to DEMO_MAP_ID.
 
 ### Account screens
 
