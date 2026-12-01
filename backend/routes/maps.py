@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import BadGateway, BadRequest, HTTPException, NotFound, UnprocessableEntity
 
 from backend.database import db
+from backend.repositories.route_repository import route_rows
 from backend.services import google_maps, shuttle_tracking
 
 
@@ -16,19 +17,6 @@ maps_api = Blueprint("maps", __name__, url_prefix="/api/map")
 
 def rows(sql, **params):
     return db.session.execute(text(sql), params).mappings()
-
-
-def route_rows(sql, **params):
-    # Linked stops follow edits to their pickup hub. Older, unlinked stops
-    # carry their own name and coordinates.
-    return rows("""
-        WITH mapped_stops AS (
-            SELECT t.id, t.shuttle_route_id, t.pickup_location_id, t.stop_order, t.arrival_time, t.departure_time,
-                   COALESCE(h.name, t.name) AS name, COALESCE(h.latitude, t.latitude) AS latitude,
-                   COALESCE(h.longitude, t.longitude) AS longitude
-              FROM route_stops t LEFT JOIN pickup_locations h ON h.id = t.pickup_location_id
-        )
-    """ + sql, **params)
 
 
 def point(row):
@@ -200,24 +188,7 @@ def shuttle_eta(route_id):
     hub_id = request.args.get("hubId", type=int)
     if "hubId" in request.args and (hub_id is None or hub_id < 1):
         raise BadRequest("hubId must be a positive integer.")
-    records = route_rows("""
-        SELECT r.id AS route_id, r.departure_time, r.pickup_location_id,
-               s.id, s.latitude, s.longitude, s.last_updated_at, s.tracking_started_at,
-               s.tracking_route_id, s.last_stop_order, s.last_stop_at,
-               h.name, h.latitude AS hub_lat, h.longitude AS hub_lng,
-               t.stop_order, t.pickup_location_id AS stop_hub_id, t.name AS stop_name,
-               t.latitude AS stop_lat, t.longitude AS stop_lng, t.arrival_time, t.departure_time AS stop_departure
-          FROM shuttle_routes r JOIN shuttles s ON s.id = r.shuttle_id
-          JOIN pickup_locations h ON h.id = r.pickup_location_id
-          LEFT JOIN mapped_stops t ON t.shuttle_route_id = r.id
-         WHERE r.id = :id AND r.is_active AND s.is_active AND h.is_active
-         ORDER BY t.stop_order
-    """, id=route_id).all()
-    if not records:
-        raise NotFound("Shuttle route not found.")
-    db.session.remove()
-    stops = [row for row in records if row["stop_order"] is not None]
-    result = shuttle_tracking.pickup_eta(records[0], stops, hub_id, datetime.now(timezone.utc))
+    result = shuttle_tracking.get_pickup_eta(route_id, hub_id, datetime.now(timezone.utc))
     return result, 200, {"Cache-Control": "no-store"}
 
 
