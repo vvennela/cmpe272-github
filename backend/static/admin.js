@@ -38,6 +38,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     if (previous) select.value = previous;
   }
 
+  // --- Operations monitoring & CRUD list renderers ---
   function renderMonitoring() {
     const container = $('monitoring-grid');
     container.replaceChildren();
@@ -294,6 +295,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
     }
   }
 
+  // --- Interactive pickup-location map picker & manual coordinate sync ---
   function validateCoordValue(raw, limit, label) {
     const value = raw.trim();
     if (!value) return { empty: true, valid: false, value: null, message: `${label} is required.` };

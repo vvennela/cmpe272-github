@@ -16,9 +16,11 @@ from backend.routes.maps import maps_api
 
 
 def create_app(config=None):
+    """Application factory configuring database, sessions, rate limits, and blueprints."""
     root = Path(__file__).resolve().parent.parent
     load_dotenv(root / ".env.local")
     load_dotenv(root / ".env")
+
     app = Flask(__name__)
     app.config.from_mapping(
         SQLALCHEMY_DATABASE_URI=database_url(),
@@ -36,8 +38,9 @@ def create_app(config=None):
 
     app.config.update(config or {})
     db.init_app(app)
-    app.register_blueprint(maps_api)
     limiter.init_app(app)
+
+    app.register_blueprint(maps_api)
     app.register_blueprint(auth)
     app.register_blueprint(admin_bp)
     app.register_blueprint(employee_bp)

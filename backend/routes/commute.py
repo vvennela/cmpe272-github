@@ -16,6 +16,7 @@ def commute_api_error(error):
 @commute_bp.post("/plan")
 @login_required
 def plan():
+    """Generate and rank multimodal commute itineraries for the signed-in employee."""
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         raise BadRequest("Expected a JSON object.")

@@ -1,9 +1,11 @@
+// Interactive admin workflow for previewing, comparing, and publishing fleet-wide plans.
 export function initFleetPlanner({ api, el, onPublished }) {
   const $ = id => document.getElementById(id);
   const form = $('fleet-form');
   const inputs = $('fleet-inputs');
   const results = $('fleet-results');
   const status = $('fleet-status');
+
   let inputSnapshot = '';
   let generation = 0;
   let refreshNumber = 0;
@@ -11,6 +13,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
   let selection = null;
   let employees = new Map();
 
+  // Invalidate any rendered comparison when planning inputs change or reload.
   function clearPreview() {
     generation++;
     selection = null;

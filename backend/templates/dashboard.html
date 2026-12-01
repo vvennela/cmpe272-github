@@ -6,18 +6,35 @@
   <meta name="description" content="Find your pickup hub and explore the ShuttleScope shuttle network.">
   <title>ShuttleScope · Commuter dashboard</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script defer src="{{ url_for('static', filename='dashboard_core.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='dashboard_map.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='dashboard_directions.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='dashboard_nearby.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='dashboard_network.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='dashboard_commute.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to dashboard</a>
 {% include '_header.html' %}
 <main id="main">
+  <!-- Hero header & manual network refresh -->
   <section class="intro" aria-labelledby="page-title">
-    <div><h1 id="page-title">Your commute, connected.</h1><p class="subtitle">Find your pickup hub. See your shuttle. Plan the way ahead.</p></div>
-    <div class="refresh-block"><button id="refresh" disabled class="button secondary" type="button"><span aria-hidden="true">↻</span> Refresh network</button><p id="updated">Waiting for network</p></div>
+    <div>
+      <h1 id="page-title">Your commute, connected.</h1>
+      <p class="subtitle">Find your pickup hub. See your shuttle. Plan the way ahead.</p>
+    </div>
+    <div class="refresh-block">
+      <button id="refresh" disabled class="button secondary" type="button"><span aria-hidden="true">↻</span> Refresh network</button>
+      <p id="updated">Waiting for network</p>
+    </div>
   </section>
+
   <div id="network-status" class="network-status" role="status" aria-live="polite">Loading shuttle network…</div>
+
+  <!-- Main workspace: hub selector, shared Google map, and shuttle schedule -->
   <section class="workspace" aria-label="Explore your commute" aria-busy="true" id="workspace">
+    <!-- Left rail: pickup hubs & nearest-hub lookup -->
     <aside class="hub-panel panel" aria-labelledby="hub-heading">
       <div class="section-heading"><div><h2 id="hub-heading">Pickup hubs <span id="hub-count" class="count">0</span></h2></div></div>
       <p class="muted">Choose where your shuttle journey begins.</p>
@@ -38,6 +55,8 @@
       <div id="hub-list" class="hub-list"><p class="empty">Loading pickup hubs…</p></div>
       <div class="hub-footnote"><span class="tiny-route" aria-hidden="true">●<br>│<br>○</span><p>One network.<br><strong>A simpler connection.</strong></p></div>
     </aside>
+
+    <!-- Center: shared Google map for hubs, stops, shuttles, and routes -->
     <section class="map-panel panel" aria-labelledby="map-heading">
       <div class="map-heading"><div><h2 id="map-heading" tabindex="-1">Your shuttle network</h2></div><div class="map-actions"><button type="button" id="retry-map" class="button secondary compact" hidden disabled>Retry map</button><button type="button" id="fit-map" disabled class="button secondary compact">View all</button></div></div>
       <div id="map" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="Interactive Google map of pickup hubs, shuttle stops, reported shuttle positions and directions" role="region"><p class="map-placeholder">Loading map…</p></div>
@@ -45,6 +64,8 @@
       <div class="map-legend"><span><i class="legend-dot hub-dot"></i>Pickup hub</span><span><i class="legend-dot stop-dot"></i>Route stop</span><span><i class="legend-dot shuttle-dot"></i>Shuttle</span><span><i class="legend-route"></i>Directions</span></div>
       <p class="map-disclaimer">Dashed lines connect scheduled stops. Solid lines show your requested directions. Shuttle positions refresh every 10 seconds.</p>
     </section>
+
+    <!-- Right rail: scheduled times, seat counts, and live ETA tracking -->
     <section class="schedule-panel panel" aria-labelledby="schedule-heading">
       <div class="schedule-header"><div><h2 id="schedule-heading">Shuttle schedule</h2></div><span class="tag">Pacific time</span></div>
       <h3 id="tracking-heading" hidden>Shuttle arrivals</h3>
@@ -52,6 +73,8 @@
       <div id="schedule"><p class="empty">Choose a pickup hub to see its schedule.</p></div>
     </section>
   </section>
+
+  <!-- Selected hub parking, transit, cafés, and restaurants -->
   <section id="nearby-panel" class="panel nearby-panel" aria-labelledby="nearby-heading">
     <div class="nearby-header">
       <div>
@@ -72,6 +95,8 @@
     </div>
     <div id="nearby-results" class="nearby-grid"><p class="empty">Select a pickup hub to view nearby parking, transit stops, cafés, and restaurants.</p></div>
   </section>
+
+  <!-- First-mile directions to the selected pickup hub -->
   <section class="directions-panel panel" aria-labelledby="directions-heading">
     <div class="directions-form-area">
       <h2 id="directions-heading">Directions to your hub</h2>
@@ -101,6 +126,8 @@
       <p id="directions-map-status" class="directions-help" role="status"></p>
     </div>
   </section>
+
+  <!-- Authenticated employee profile & multimodal commute planner -->
   <section id="commute-panel" class="panel commute-panel" aria-labelledby="commute-heading" data-authenticated="{{ 'true' if current_user else 'false' }}">
     <div class="commute-header">
       <div>

@@ -1,0 +1,445 @@
+(() => {
+  'use strict';
+
+  const ctx = window.ShuttleScopeDashboard;
+  const {
+    $, text, number, time, timestamp, fixClock, arrivalClock, setStatus, request,
+    state, mapState, tracking, directions, nearby,
+  } = ctx;
+
+  // Network hub listing, schedules, live shuttle tracking/ETA, and nearest-hub lookup.
+  function routesAtHub(hubId) {
+    return state.routes.filter((route) => route.hubId === hubId || route.stops.some((stop) => stop.hubId === hubId));
+  }
+
+  function routePickupTime(route, hubId) {
+    if (route.hubId === hubId) return route.departure;
+    const stop = route.stops.find((item) => item.hubId === hubId);
+    return stop?.departure || stop?.arrival || '';
+  }
+
+  function renderHubs() {
+    $('hub-count').textContent = state.hubs.length;
+    const list = $('hub-list');
+    list.replaceChildren();
+
+    if (!state.hubs.length) {
+      list.append(text('p', 'No pickup hubs are configured yet. Refresh after a network is added.', 'empty'));
+      return;
+    }
+
+    for (const hub of state.hubs) {
+      const routes = routesAtHub(hub.id);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'hub-card';
+      button.setAttribute('aria-pressed', String(hub.id === state.selected));
+
+      const top = text('span', '', 'hub-card-top');
+      top.append(text('span', { BART: 'BART station', BUS_STOP: 'Bus stop', COMPANY: 'Company' }[hub.type] || 'Pickup hub', 'tag'));
+      const check = text('span', hub.id === state.selected ? '✓' : '↗', 'hub-check');
+      check.setAttribute('aria-hidden', 'true');
+      top.append(check);
+
+      button.append(
+        top,
+        text('strong', hub.name),
+        text('span', hub.address, 'address'),
+        text('span', routes.length ? `${routes.length} shuttle ${routes.length === 1 ? 'route' : 'routes'}` : 'No shuttle routes scheduled', 'route-count'),
+      );
+      button.addEventListener('click', () => selectHub(hub.id));
+      list.append(button);
+    }
+  }
+
+  function renderSchedule() {
+    const panel = $('schedule');
+    panel.replaceChildren();
+    const hub = state.hubs.find((item) => item.id === state.selected);
+
+    if (!hub) {
+      panel.append(text('p', 'Select a pickup hub to see its shuttle schedule.', 'empty'));
+      return;
+    }
+
+    panel.append(text('p', hub.name, 'selected-hub'));
+    const routes = routesAtHub(hub.id);
+    if (!routes.length) {
+      const empty = text('div', '', 'empty');
+      empty.append(
+        text('strong', 'No shuttles scheduled'),
+        text('p', 'This hub is on the network, but has no assigned shuttle routes. Choose another pickup hub.'),
+      );
+      panel.append(empty);
+    }
+
+    for (const route of routes) {
+      const card = text('article', '', 'route-card');
+      const top = text('div', '', 'route-top');
+      const available = Math.max(0, route.capacity - route.riders);
+      top.append(
+        text('h3', `Shuttle ${route.shuttleId} · Route ${route.id}`, 'route-title'),
+        text('span', available ? `${available} seats available` : 'Shuttle full', 'seats'),
+      );
+
+      const times = text('div', '', 'times');
+      const pickupTime = routePickupTime(route, hub.id);
+      const departure = text('div', pickupTime ? time(pickupTime) : 'Estimated', 'time');
+      departure.append(text('span', route.hubId === hub.id ? 'Departure' : 'Stop departure', 'time-label'));
+      const arrival = text('div', time(route.arrival), 'time');
+      arrival.append(text('span', 'Arrival', 'time-label'));
+
+      const line = text('div', '', 'journey-line');
+      const minutes = (value) => {
+        const [h, m] = value.split(':').map(Number);
+        return h * 60 + m;
+      };
+      if (pickupTime) line.append(text('span', `${(minutes(route.arrival) - minutes(pickupTime) + 1440) % 1440} min`));
+      times.append(departure, line, arrival);
+
+      const stops = text('ol', '', 'stops');
+      stops.setAttribute('aria-label', 'Scheduled stop order');
+      [state.hubs.find((item) => item.id === route.hubId), ...route.stops]
+        .filter(Boolean)
+        .forEach((stop) => stops.append(text('li', stop.name)));
+
+      const notes = text('div', '', 'route-notes');
+      notes.append(text('p', `${route.riders} assigned riders / ${route.capacity} seats`));
+      card.append(top, times, stops, notes);
+      panel.append(card);
+    }
+
+    if (hub.parking || hub.bikeParking) {
+      const access = text('div', '', 'route-notes');
+      if (hub.parking) access.append(text('p', `Parking: ${hub.parking}`));
+      if (hub.bikeParking) access.append(text('p', `Bike parking: ${hub.bikeParking}`));
+      panel.append(access);
+    }
+  }
+
+  function showPosition(element, shuttle, route) {
+    if ($('commute-panel')?.dataset.authenticated !== 'true') {
+      element.textContent = 'Log in to view live shuttle position.';
+      return 'unavailable';
+    }
+    const onRoute = shuttle?.routeId === route.id;
+    const status = onRoute && !tracking.feedFailed ? shuttle.status : 'unavailable';
+    const label = { live: 'Live position', stale: 'Stale position', unavailable: 'Position unavailable' };
+    element.textContent = label[status] || label.unavailable;
+    if (onRoute && shuttle.updatedAt) element.append(' · Last update ', timestamp(shuttle.updatedAt, fixClock));
+    return status;
+  }
+
+  async function showArrival(element, route, hubId, signal) {
+    try {
+      const eta = await request(`/api/map/routes/${route.id}/eta?hubId=${encodeURIComponent(hubId)}`, { signal });
+      if (signal.aborted) return;
+      if (eta.status === 'arrived') {
+        element.textContent = 'At this pickup hub';
+      } else if (eta.status === 'passed') {
+        element.textContent = 'Already passed this pickup hub';
+      } else if (eta.status === 'live' && eta.arrivalAt) {
+        element.replaceChildren('Estimated arrival ', timestamp(eta.arrivalAt, arrivalClock));
+        element.append(eta.source === 'google_routes' ? ' · Google Routes' : ' · Distance estimate');
+      } else {
+        element.textContent = 'ETA unavailable';
+      }
+    } catch {
+      if (!signal.aborted) element.textContent = 'ETA unavailable';
+    }
+  }
+
+  function updateTrackingRows() {
+    for (const row of tracking.rows) {
+      const shuttle = state.shuttles.find((item) => item.id === row.route.shuttleId);
+      if (showPosition(row.position, shuttle, row.route) !== 'live') {
+        row.pending?.abort();
+        row.pending = null;
+        row.eta.textContent = 'ETA unavailable';
+        continue;
+      }
+      if (row.fixTime !== shuttle.updatedAt) {
+        row.pending?.abort();
+        row.pending = null;
+        row.eta.textContent = 'Checking arrival…';
+        row.fixTime = shuttle.updatedAt;
+      }
+      if (row.pending) continue;
+
+      const controller = new AbortController();
+      row.pending = controller;
+      if (!row.eta.textContent || row.eta.textContent === 'ETA unavailable') row.eta.textContent = 'Checking arrival…';
+      void showArrival(row.eta, row.route, state.selected, controller.signal).finally(() => {
+        if (row.pending === controller) row.pending = null;
+      });
+    }
+  }
+
+  function renderTracking() {
+    for (const row of tracking.rows) row.pending?.abort();
+    tracking.rows = [];
+    const panel = $('shuttle-tracking');
+    panel.replaceChildren();
+
+    for (const route of routesAtHub(state.selected)) {
+      const row = text('article', '', 'tracking-row');
+      row.dataset.routeId = route.id;
+      const position = text('p', '', 'tracking-position');
+      const eta = text('p', '', 'tracking-eta');
+      row.append(text('strong', `Shuttle ${route.shuttleId} · Route ${route.id}`), position, eta);
+      panel.append(row);
+      tracking.rows.push({ route, position, eta, pending: null });
+    }
+
+    $('tracking-heading').hidden = !panel.children.length;
+    updateTrackingRows();
+  }
+
+  async function readPositions() {
+    const requestId = ++tracking.positionRequest;
+    // Fleet positions are restricted to signed-in company users.
+    if ($('commute-panel')?.dataset.authenticated !== 'true') {
+      state.shuttles = [];
+      tracking.feedFailed = false;
+      return;
+    }
+    try {
+      const data = await request('/api/map/shuttles');
+      if (requestId !== tracking.positionRequest) return;
+      state.shuttles = data.shuttles;
+      tracking.feedFailed = false;
+    } catch {
+      if (requestId === tracking.positionRequest) tracking.feedFailed = true;
+    }
+  }
+
+  let alertRequest = 0;
+  async function refreshArrivalAlert() {
+    if ($('commute-panel')?.dataset.authenticated !== 'true') return;
+    const id = ++alertRequest;
+    const element = $('arrival-alert');
+    let message = '';
+    try {
+      const { alert } = await request('/api/employee/arrival-alert');
+      if (alert) {
+        message = alert.minutes === 0
+          ? `${alert.shuttle} is at ${alert.hub}.`
+          : `${alert.shuttle} is near ${alert.hub}. Estimated arrival in ${alert.minutes} min.`;
+      }
+    } catch {
+      // Hide the last estimate when the latest update cannot be checked.
+    }
+    if (id !== alertRequest) return;
+    if (element.textContent !== message) element.textContent = message;
+    element.hidden = !message;
+  }
+
+  async function pollTracking() {
+    if (document.hidden || !state.loaded || state.loading || tracking.pollPending) return;
+    tracking.pollPending = true;
+    try {
+      await Promise.all([readPositions(), refreshArrivalAlert()]);
+      ctx.updateShuttleMarkers();
+      updateTrackingRows();
+    } finally {
+      tracking.pollPending = false;
+    }
+  }
+
+  function selectHub(id, announce = true) {
+    if (state.selected !== id && mapState.itineraryPath) {
+      mapState.itineraryPath = null;
+      $('map-status').textContent = '';
+    }
+    state.selected = id;
+    const url = new URL(location.href);
+    if (id) url.searchParams.set('hub', id);
+    else url.searchParams.delete('hub');
+    history.replaceState(null, '', url);
+
+    // Keep keyboard focus on the equivalent hub button when re-rendering selection.
+    const focusedHub = document.activeElement.closest?.('.hub-card');
+    const index = focusedHub ? [...$('hub-list').children].indexOf(focusedHub) : -1;
+
+    renderHubs();
+    renderSchedule();
+    renderTracking();
+    ctx.updateDirectionsHub(state.hubs.find((hub) => hub.id === id));
+    ctx.updateNearbyHub(state.hubs.find((hub) => hub.id === id));
+    ctx.renderMap();
+
+    if (index >= 0) $('hub-list').children[index]?.focus({ preventScroll: true });
+    if (announce) {
+      const hub = state.hubs.find((item) => item.id === id);
+      if (hub) setStatus(`Showing schedules for ${hub.name}.`);
+    }
+  }
+
+  async function loadNetwork() {
+    if (state.loading) return;
+    state.loading = true;
+    $('refresh').disabled = true;
+    $('workspace').setAttribute('aria-busy', 'true');
+    setStatus(state.loaded ? 'Refreshing network… Existing data stays visible.' : 'Loading shuttle network…');
+
+    try {
+      const [network] = await Promise.all([request('/api/map/network'), readPositions(), refreshArrivalAlert()]);
+      state.hubs = network.hubs;
+      state.routes = network.routes;
+      if (!state.hubs.some((hub) => hub.id === state.selected)) state.selected = state.hubs[0]?.id || null;
+      state.loaded = true;
+      nearby.cache.clear();
+      selectHub(state.selected, false);
+      ctx.fitMap();
+      $('updated').textContent = `Loaded ${new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZone: 'America/Los_Angeles',
+        timeZoneName: 'short',
+      }).format(new Date())}`;
+      setStatus(
+        tracking.feedFailed
+          ? 'Schedules loaded. Shuttle positions are unavailable; refresh to try again.'
+          : `${state.hubs.length} pickup hubs · ${state.routes.length} shuttle ${state.routes.length === 1 ? 'route' : 'routes'}`,
+      );
+    } catch (error) {
+      setStatus(`${error.message} ${state.loaded ? 'Showing the previously loaded network.' : 'Use Refresh network to retry.'}`, true);
+      if (!state.loaded) {
+        $('hub-list').replaceChildren(text('p', 'Pickup hubs could not load. Use Refresh network to try again.', 'empty'));
+        $('schedule').replaceChildren(text('p', 'Schedules will appear when the network is available.', 'empty'));
+      }
+    } finally {
+      state.loading = false;
+      $('refresh').disabled = false;
+      $('workspace').setAttribute('aria-busy', 'false');
+    }
+  }
+
+  function nearestBusy(busy) {
+    state.nearestBusy = busy;
+    $('locate').disabled = busy;
+    $('find-address').disabled = busy;
+    $('find-coordinates').disabled = busy;
+    $('street-address').setAttribute('aria-busy', String(busy));
+    $('coordinates').setAttribute('aria-busy', String(busy));
+  }
+
+  async function findNearest(position, version) {
+    state.nearestController?.abort();
+    state.nearestController = new AbortController();
+    try {
+      const result = await request('/api/map/hubs/nearest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(position),
+        signal: state.nearestController.signal,
+      });
+      if (version !== state.nearestVersion) return;
+      if (!state.loaded) await loadNetwork();
+      if (!state.hubs.some((hub) => hub.id === result.hub.id)) {
+        throw new Error('The network has changed. Refresh the network and try again.');
+      }
+      if (version !== state.nearestVersion) return;
+
+      const resolvedOrigin = result.origin || position;
+      const label = resolvedOrigin.formattedAddress || position.address || `${resolvedOrigin.lat}, ${resolvedOrigin.lng}`;
+      directions.resolvedOrigin = { label, lat: resolvedOrigin.lat, lng: resolvedOrigin.lng };
+      $('directions-origin').value = label;
+      $('directions-origin').setAttribute('aria-invalid', 'false');
+      $('directions-error').textContent = '';
+      ctx.clearDirections('Starting point updated. Choose a travel mode.', false);
+      selectHub(result.hub.id);
+
+      const originLabel = resolvedOrigin.formattedAddress ? `Address: ${resolvedOrigin.formattedAddress}. ` : '';
+      $('location-status').textContent = `${originLabel}${result.hub.name} is ${number.format(result.distanceKm)} km away in a straight line.`;
+      mapState.origin = resolvedOrigin;
+      ctx.renderMap();
+      ctx.fitPoints([resolvedOrigin, result.hub.position]);
+    } catch (error) {
+      if (version === state.nearestVersion) $('location-status').textContent = error.message;
+    } finally {
+      if (version === state.nearestVersion) nearestBusy(false);
+    }
+  }
+
+  $('locate').addEventListener('click', () => {
+    if (state.nearestBusy) return;
+    if (!navigator.geolocation) {
+      $('location-status').textContent = 'Location is unavailable in this browser. Use coordinates instead.';
+      return;
+    }
+    const version = ++state.nearestVersion;
+    nearestBusy(true);
+    $('location-status').textContent = 'Waiting for your location…';
+    navigator.geolocation.getCurrentPosition(
+      (result) => {
+        if (version !== state.nearestVersion) return;
+        $('location-status').textContent = 'Finding your nearest hub…';
+        findNearest({ lat: result.coords.latitude, lng: result.coords.longitude }, version);
+      },
+      (error) => {
+        if (version !== state.nearestVersion) return;
+        nearestBusy(false);
+        $('location-status').textContent = error.code === 1
+          ? 'Location access was denied. Use coordinates instead, or allow location in your browser.'
+          : 'Could not get your location. Try again or use coordinates instead.';
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    );
+  });
+
+  $('coordinates').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (state.nearestBusy) return;
+    const fields = [['latitude', 'Latitude', 90], ['longitude', 'Longitude', 180]];
+    let invalid;
+    const values = fields.map(([id, name, limit]) => {
+      const field = $(id);
+      const value = field.value.trim();
+      const valid = value !== ''
+        && /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(value)
+        && Number.isFinite(Number(value))
+        && Math.abs(Number(value)) <= limit;
+      field.setAttribute('aria-invalid', String(!valid));
+      if (!valid && !invalid) invalid = { field, message: `${name} must be a number from ${-limit} to ${limit}.` };
+      return Number(value);
+    });
+    $('coordinate-error').textContent = invalid?.message || '';
+    if (invalid) {
+      invalid.field.focus();
+      return;
+    }
+    nearestBusy(true);
+    $('location-status').textContent = 'Finding your nearest hub…';
+    findNearest({ lat: values[0], lng: values[1] }, ++state.nearestVersion);
+  });
+
+  $('street-address').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (state.nearestBusy) return;
+    const field = $('nearest-address');
+    const address = field.value.trim();
+    const valid = address.length > 0 && address.length <= 500;
+    field.setAttribute('aria-invalid', String(!valid));
+    $('coordinate-error').textContent = valid ? '' : 'Enter a street address of 500 characters or fewer.';
+    if (!valid) {
+      field.focus();
+      return;
+    }
+    nearestBusy(true);
+    $('location-status').textContent = 'Finding your nearest hub…';
+    state.nearestController?.abort();
+    state.nearestController = new AbortController();
+    const version = ++state.nearestVersion;
+    findNearest({ address }, version);
+  });
+
+  Object.assign(ctx, {
+    routesAtHub,
+    pollTracking,
+    selectHub,
+    loadNetwork,
+    nearestBusy,
+    findNearest,
+  });
+})();

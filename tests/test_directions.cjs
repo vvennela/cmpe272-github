@@ -5,7 +5,15 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'backend/templates/dashboard.html'), 'utf8');
-const script = fs.readFileSync(path.join(root, 'backend/static/dashboard.js'), 'utf8');
+const scripts = [
+  'backend/static/dashboard_core.js',
+  'backend/static/dashboard_map.js',
+  'backend/static/dashboard_directions.js',
+  'backend/static/dashboard_nearby.js',
+  'backend/static/dashboard_network.js',
+  'backend/static/dashboard_commute.js',
+  'backend/static/dashboard.js',
+].map((file) => fs.readFileSync(path.join(root, file), 'utf8'));
 const hub = { id: '1', name: 'Sunnyvale', address: 'Hub Road', type: 'BUS_STOP', position: {lat:37.3781,lng:-122.0307} };
 const other = { ...hub, id: '2', name: 'Berryessa' };
 const route = { duration:'600s', distanceMeters:1200, polyline:{encodedPolyline:'test-path'}, warnings:['Use sidewalks.'], legs:[{steps:[{navigationInstruction:{instructions:'Walk north.'}},{transitDetails:{transitLine:{nameShort:'22'},stopDetails:{departureStop:{name:'A'},arrivalStop:{name:'B'}}}}]}] };
@@ -46,7 +54,8 @@ async function setup(t, directionsResponse, browserMap = false, authenticated = 
     }};
   }
   if (browserMap === true) installGoogle();
-  w.eval(script); await tick(); await tick();
+  for (const code of scripts) w.eval(code);
+  await tick(); await tick();
   function submit(address = '1 Main St', mode = 'WALK') {
     $('directions-origin').value = address;
     w.document.querySelector(`input[value="${mode}"]`).checked = true;

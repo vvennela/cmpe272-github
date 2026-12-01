@@ -33,6 +33,7 @@ def data_unavailable(error):
 
 @maps_api.get("/network")
 def network():
+    """Return active pickup hubs, scheduled shuttle routes, and ordered stops."""
     hubs = [
         {
             "id": str(row["id"]), "name": row["name"], "type": row["type"],

@@ -30,12 +30,14 @@ def admin_api_error(error):
 @admin_bp.get("/driver/tracking")
 @roles_required("DRIVER", "ADMIN")
 def driver_tracking():
+    """Render the driver GPS sharing interface scoped to the caller's active routes."""
     return render_template("driver_tracking.html", routes=gps_tracking.available_routes(g.user))
 
 
 @admin_bp.get("/admin")
 @roles_required("ADMIN")
 def admin_portal():
+    """Render the operations administration portal."""
     return render_template("admin.html")
 
 

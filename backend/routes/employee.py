@@ -23,12 +23,14 @@ def employee_api_error(error):
 @employee_bp.get("/profile")
 @login_required
 def get_profile():
+    """Return the signed-in employee's home address, assignment, and nearby hubs."""
     return employee_service.get_employee_dashboard_state(g.user)
 
 
 @employee_bp.put("/home-address")
 @login_required
 def put_home_address():
+    """Update the signed-in employee's saved home address and coordinates."""
     if not verify_csrf():
         raise Forbidden("Invalid or missing CSRF token.")
     body = request.get_json(silent=True)
@@ -67,11 +69,23 @@ def arrival_alert():
             return {"alert": None}
         if eta["status"] == "arrived":
             minutes = 0
+
         elif eta["status"] == "live":
-            minutes = ceil((utc(eta["arrivalAt"]) - now).total_seconds() / 60)
+            arrival_at = eta.get("arrivalAt")
+            if arrival_at is None:
+                return {"alert": None}
+            
+            arrival_time = utc(arrival_at)
+            if arrival_time is None:
+                return {"alert": None}
+            minutes = ceil(
+                (arrival_time - now).total_seconds() / 60
+            )
         else:
             return {"alert": None}
         reported = utc(eta["updatedAt"])
     if minutes > 5:
+        return {"alert": None}
+    if reported is None:
         return {"alert": None}
     return {"alert": {**alert, "minutes": minutes, "reportedAt": reported.isoformat()}}

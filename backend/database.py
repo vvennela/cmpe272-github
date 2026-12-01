@@ -8,6 +8,7 @@ db = SQLAlchemy()
 
 
 def database_url():
+    """Return the configured DATABASE_URL or construct the Docker PostgreSQL URI."""
     return os.getenv("DATABASE_URL") or URL.create(
         "postgresql+psycopg2",
         username=os.getenv("POSTGRES_USER"),

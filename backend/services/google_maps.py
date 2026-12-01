@@ -15,6 +15,7 @@ PLACE_TYPES = {
 
 
 def google_post(host, path, body, fields, result_key):
+    """Send a field-masked POST request to Google Maps Platform and normalize error status codes."""
     key = current_app.config["GOOGLE_MAPS_API_KEY"]
     if not key:
         raise ServiceUnavailable("Google Maps is not configured.")
@@ -99,6 +100,9 @@ def geocode_address(address):
     latitude, longitude = location.get("latitude"), location.get("longitude")
     if type(latitude) not in (int, float) or type(longitude) not in (int, float):
         return None
+    if latitude is None or longitude is None:
+        raise ValueError("Latitude and longitude are required.")
+
     if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
         return None
     return {

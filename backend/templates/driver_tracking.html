@@ -11,16 +11,19 @@
 <a class="skip" href="#main">Skip to shuttle GPS</a>
 {% include '_header.html' %}
 <main id="main">
+  <!-- Driver GPS broadcast controls for assigned active shuttle routes -->
   <section class="panel admin-section" aria-labelledby="tracking-heading">
     <h1 id="tracking-heading">Share shuttle GPS</h1>
     {% if routes %}
     <p>Start sharing at the first pickup and wait for the first GPS update before leaving. Keep this page open during the trip.</p>
+
     <label for="tracking-route">Shuttle route</label>
     <select id="tracking-route">
       {% for route in routes %}
       <option value="{{ route.id }}" data-shuttle="{{ route.shuttle_id }}">{{ route.name or ('Route ' ~ route.id) }} · {{ route.shuttle.name or ('Shuttle ' ~ route.shuttle_id) }} · {{ route.departure_time.strftime('%H:%M') }}</option>
       {% endfor %}
     </select>
+
     <button id="tracking-start" class="button primary" type="button">Start sharing</button>
     <button id="tracking-stop" class="button secondary" type="button" disabled>Stop sharing</button>
     <p id="tracking-status" role="status" aria-live="polite">GPS sharing is off.</p>

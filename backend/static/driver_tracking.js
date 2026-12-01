@@ -1,13 +1,16 @@
 (() => {
+  // Stream device geolocation updates for an assigned shuttle route while keeping the page open.
   const route = document.getElementById('tracking-route');
   if (!route) return;
+
   const start = document.getElementById('tracking-start');
   const stop = document.getElementById('tracking-stop');
   const status = document.getElementById('tracking-status');
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
-  const options = {enableHighAccuracy: true, maximumAge: 0, timeout: 15000};
+  const options = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
   let current = null;
 
+  // Send start, fix, or stop lifecycle events for the active trip.
   async function post(trip, fields, keepalive = false) {
     const response = await fetch('/api/admin/shuttles/' + trip.shuttle + '/position', {
       method: 'POST', keepalive, signal: AbortSignal.timeout(12000),
