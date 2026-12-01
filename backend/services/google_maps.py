@@ -19,6 +19,9 @@ PLACE_TYPES = {
 
 def google_post(host, path, body, fields, result_key):
     """Send a field-masked POST request to Google Maps Platform and normalize error status codes."""
+    fixture = current_app.config.get("MAPS_REQUEST_FIXTURE")
+    if fixture is not None:
+        return fixture(path, body)
     key = current_app.config["GOOGLE_MAPS_API_KEY"]
     if not key:
         raise ServiceUnavailable("Google Maps is not configured.")

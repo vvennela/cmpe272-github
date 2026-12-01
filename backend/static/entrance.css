@@ -1,0 +1,189 @@
+.entrance-body,
+.portal-body {
+  margin: 0;
+  font-family: var(--font-body);
+}
+.entrance-body {
+  color-scheme: dark;
+  color: var(--ink);
+  background: var(--bg-surface);
+}
+#splash-gate { position: relative; isolation: isolate; overflow: clip; }
+.entrance {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  justify-items: center;
+  min-height: 100svh;
+  padding: clamp(30px, 14svh, 155px) 20px clamp(12px, 2.5svh, 30px);
+}
+.entrance-photo {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgb(8 19 32 / .18), transparent 50%, rgb(6 12 17 / .64)),
+    url("assets/commuter-shuttle.webp") center bottom / cover no-repeat;
+}
+.entrance-heading { align-self: start; text-align: center; min-width: 0; }
+.entrance-mission { margin: 14px 0 0; font-size: clamp(13px, 1.6vw, 18px); font-weight: 500; }
+/* The last in-flow pixel remains the arrow target when the bar is fixed. */
+.entrance-scroll-ready .entrance-end { min-height: 1px; }
+.entrance-scroll-ready .entrance-nav {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2;
+  visibility: hidden;
+}
+.entrance-scroll-ready .entrance-nav.is-visible { visibility: visible; }
+.entrance h1, .entrance-nav-brand {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -.055em;
+}
+.entrance h1 {
+  margin: 0;
+  font-size: clamp(34px, 14.2vw, 204px);
+  line-height: .95;
+}
+.entrance-scroll {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  margin-top: 24px;
+  border: 1px solid #e8dec9;
+  border-radius: 50%;
+  color: inherit;
+  background: rgb(14 25 33 / .65);
+  font-size: 26px;
+  line-height: 1;
+  text-decoration: none;
+}
+.entrance-scroll:hover { background: #263b4c; }
+.entrance-scroll-ready:has(.entrance-nav.is-visible) .entrance-scroll { visibility: hidden; }
+.entrance-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 12px clamp(16px, 5vw, 80px);
+  border-bottom: 1px solid #546378;
+  background: var(--bg-surface);
+}
+.entrance-nav-brand { color: inherit; font-size: 27px; text-decoration: none; }
+.entrance-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.entrance-access {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  box-sizing: border-box;
+  min-height: calc(100svh - 75px);
+  padding: 60px 20px;
+  background: linear-gradient(180deg, transparent, rgb(7 17 29 / .76) 28% 72%, transparent);
+}
+.entrance-access-copy {
+  display: grid;
+  justify-items: center;
+  width: min(100%, 640px);
+  text-align: center;
+  text-shadow: 0 1px 4px rgb(7 17 29 / .85);
+}
+.entrance-access h2 {
+  margin: 0 0 16px;
+  font-family: var(--font-body);
+  font-size: clamp(29px, 5vw, 48px);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+.entrance-access p {
+  max-width: 58ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: clamp(15px, 2vw, 17px);
+  line-height: 1.6;
+}
+.entrance-access p + p { margin-top: 12px; }
+.entrance-access .entrance-action { margin-top: 20px; text-shadow: none; }
+.entrance-body a:focus-visible, .entrance-nav:focus-visible { outline: 2px solid #fff4df; outline-offset: 4px; }
+
+.entrance-action {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 50px;
+  min-width: 166px;
+  padding: 12px 22px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.entrance-action-primary { color: var(--action-ink); background: var(--action); }
+.entrance-action-primary:hover { background: var(--action-hover); }
+.entrance-action-secondary { color: #fff4df; background: rgb(14 25 33 / .92); border-color: #b8b7ac; }
+.entrance-action-secondary:hover { background: #263b4c; }
+
+.portal-body {
+  min-height: 100svh;
+  background: var(--bg-canvas);
+  color: var(--ink);
+}
+.portal { width: min(100% - 40px, 384px); margin-inline: auto; padding-block: clamp(40px, 13vh, 130px) 48px; }
+.portal-back { display: inline-block; padding-block: 10px; color: var(--brand-soft); font-size: 14px; font-weight: 650; }
+.portal h1 { margin: 18px 0 28px; font-size: clamp(30px, 6vw, 42px); font-family: var(--font-display); font-weight: 400; letter-spacing: -.04em; }
+.portal .account-field label { color: var(--ink); font-size: 14px; text-transform: none; letter-spacing: normal; }
+.portal .account-field input { min-height: 46px; font-size: 16px; color: var(--ink); border-color: var(--line-strong); background: var(--bg-surface); }
+.portal .account-help { color: var(--muted); font-size: 13px; }
+.portal .password-toggle { top: 7px; color: var(--brand-soft); border-color: var(--line-strong); background: var(--bg-elevated); }
+.portal .password-toggle:hover:not(:disabled) { color: var(--ink); background: var(--bg-row-active); }
+.portal #account-submit { background: var(--action); color: var(--action-ink); min-height: 48px; font-weight: 650; }
+.portal #account-submit:hover:not(:disabled) { background: var(--action-hover); }
+.portal .account-error:empty { min-height: 0; margin: 0; }
+.portal-links { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--muted); }
+.portal-links a { color: var(--brand-soft); text-decoration: underline; text-underline-offset: 3px; }
+.portal :focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+
+@media (max-width: 540px) {
+  .entrance { padding-top: 15svh; }
+  .entrance-photo { background-position: center, 54% bottom; }
+  .entrance-nav { gap: 8px; }
+  .entrance-actions { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .entrance-action { min-width: 0; min-height: 44px; padding-inline: 8px; text-align: center; }
+  .entrance-access { min-height: calc(100svh - 110px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.entrance-body) { scroll-behavior: smooth; }
+
+  .entrance-scroll-ready .entrance-heading {
+    opacity: clamp(.15, calc(1 - var(--entrance-progress, 0) * 1.65), 1);
+    transform: translateY(calc(var(--entrance-progress, 0) * -44px));
+  }
+  .entrance-access-copy {
+    transition: opacity 480ms ease-out, transform 560ms cubic-bezier(.2, .75, .3, 1);
+  }
+  .entrance-access-copy.is-reveal-pending:not(:focus-within) {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  .entrance-auto-scrolling .entrance-access-copy:not(:focus-within) {
+    --mission-reveal: clamp(0, calc((var(--entrance-auto-progress, 0) - .4) / .6), 1);
+    opacity: var(--mission-reveal);
+    transform: translateY(calc((1 - var(--mission-reveal)) * 20px));
+    transition: none;
+  }
+  .entrance-scroll-ready .entrance-nav {
+    opacity: 0;
+    transform: translateY(-8px);
+    transition: opacity 320ms ease-out, transform 380ms cubic-bezier(.2, .75, .25, 1);
+  }
+  .entrance-scroll-ready .entrance-nav.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -5,9 +5,7 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="description" content="Find your pickup hub and explore the ShuttleScope Bay Area shuttle network.">
   <title>ShuttleScope · Bay Area Commuter Network</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  {% include '_theme.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   <script defer src="{{ url_for('static', filename='dashboard_core.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard_map.js') }}"></script>
@@ -19,168 +17,18 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to dashboard</a>
-<div class="scroll-rail" aria-hidden="true"><span id="scroll-progress"></span></div>
 {% include '_header.html' %}
+
 <main id="main" class="editorial-main">
-  <section class="band band-forest welcome-band" aria-labelledby="page-title">
-    <div class="band-inner welcome-stage">
-      <div class="welcome-copy">
-        <div class="flap-strip" aria-label="Live terminal status">
-          <div class="flap-group" id="flap-board" data-flap-text="BAY AREA SHUTTLE"></div>
-          <span class="flap-clock" id="live-pacific-clock">--:--:-- PT</span>
-        </div>
-        <div class="welcome-headline-block">
-          <p class="chapter-kicker">South &amp; East Bay Employer Network</p>
-          <h1 id="page-title">Welcome to <em>ShuttleScope</em></h1>
-          <p class="subtitle">Your commute, connected. Coordinated company shuttles, live vehicle arrival estimates, and door-to-desk transit across one open network.</p>
-        </div>
-        <div class="welcome-actions">
-          <a href="#workspace" class="button accent">Explore live network ↓</a>
-          <a href="#directions-heading" class="button ghost-light">Directions to a hub</a>
-        </div>
-        <dl class="welcome-telemetry" aria-label="Network snapshot">
-          <div><dt>Active hubs</dt><dd id="hero-hub-stat">—</dd></div>
-          <div><dt>Scheduled routes</dt><dd id="hero-route-stat">—</dd></div>
-          <div><dt>Vehicle feed</dt><dd id="hero-live-stat"><span class="live-dot" aria-hidden="true"></span>Syncing</dd></div>
-        </dl>
-      </div>
-
-      <div class="welcome-diagram" id="hero-schematic" aria-label="Interactive Bay Area shuttle corridor schematic">
-        <div class="diagram-bar">
-          <span class="diagram-title">BAY AREA CORRIDOR · BART / CALTRAIN / SHUTTLE</span>
-          <span class="diagram-badge"><span class="live-dot" aria-hidden="true"></span> LIVE TOPOLOGY</span>
-        </div>
-        <svg class="corridor-svg" viewBox="0 0 640 330" role="img" aria-label="Animated schematic map showing East Bay BART, Peninsula transit, and Company Shuttle routes converging at the San Jose campus">
-          <defs>
-            <pattern id="grid-pattern" width="32" height="32" patternUnits="userSpaceOnUse">
-              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(238,236,225,0.05)" stroke-width="1"/>
-            </pattern>
-          </defs>
-          <rect width="640" height="330" fill="url(#grid-pattern)"/>
-
-          <path id="track-bart" class="svg-track track-bart" d="M 52 54 L 220 54 L 288 118 L 418 118 L 486 184 L 566 184" fill="none"/>
-          <path id="track-peninsula" class="svg-track track-peninsula" d="M 54 226 L 178 226 L 266 178 L 386 178 L 486 184 L 566 184" fill="none"/>
-          <path id="track-shuttle" class="svg-track track-shuttle" d="M 178 226 L 266 268 L 424 268 L 566 184" fill="none"/>
-
-          <circle r="5" class="svg-pulse pulse-copper">
-            <animateMotion dur="7.5s" repeatCount="indefinite" path="M 52 54 L 220 54 L 288 118 L 418 118 L 486 184 L 566 184"/>
-          </circle>
-          <circle r="5" class="svg-pulse pulse-sage">
-            <animateMotion dur="6.2s" repeatCount="indefinite" path="M 54 226 L 178 226 L 266 178 L 386 178 L 486 184 L 566 184"/>
-          </circle>
-          <circle r="4.5" class="svg-pulse pulse-bone">
-            <animateMotion dur="5.4s" repeatCount="indefinite" begin="1.1s" path="M 178 226 L 266 268 L 424 268 L 566 184"/>
-          </circle>
-
-          <g class="svg-bus-badge" aria-hidden="true">
-            <rect x="292" y="196" width="76" height="22" rx="4" fill="#18221D" stroke="#B7C99B" stroke-width="1.3"/>
-            <rect x="298" y="201" width="12" height="9" rx="1.5" fill="#B7C99B"/>
-            <circle cx="301" cy="212" r="1.5" fill="#111714"/>
-            <circle cx="307" cy="212" r="1.5" fill="#111714"/>
-            <circle cx="321" cy="207" r="2.6" fill="#4EA776"/>
-            <text x="328" y="210">BUS 104</text>
-          </g>
-          <g class="svg-bus-badge" aria-hidden="true">
-            <rect x="314" y="88" width="76" height="22" rx="4" fill="#251C18" stroke="#C68157" stroke-width="1.3"/>
-            <rect x="320" y="93" width="12" height="9" rx="1.5" fill="#C68157"/>
-            <circle cx="323" cy="104" r="1.5" fill="#111714"/>
-            <circle cx="329" cy="104" r="1.5" fill="#111714"/>
-            <circle cx="343" cy="99" r="2.6" fill="#4EA776"/>
-            <text x="350" y="102">BUS 208</text>
-          </g>
-
-          <g class="svg-station" tabindex="0" data-station="Antioch / East Bay BART" data-detail="Yellow Line rail feed · First-mile BART connection">
-            <circle cx="52" cy="54" r="6"/>
-            <text x="52" y="36" text-anchor="start">ANTIOCH BART</text>
-          </g>
-          <g class="svg-station" tabindex="0" data-station="Fremont / Warm Springs" data-detail="Orange &amp; Green Line corridor · I-880 south">
-            <circle cx="220" cy="54" r="6"/>
-            <text x="220" y="36" text-anchor="middle">FREMONT</text>
-          </g>
-          <g class="svg-station" tabindex="0" data-station="Berryessa / North San José" data-detail="BART Hub · $3/day garage · BikeLink eLockers">
-            <circle cx="418" cy="118" r="7.5"/>
-            <text x="418" y="99" text-anchor="middle">BERRYESSA BART</text>
-          </g>
-          <g class="svg-station" tabindex="0" data-station="Mountain View" data-detail="Caltrain &amp; VTA connection · Peninsula corridor">
-            <circle cx="54" cy="226" r="6"/>
-            <text x="54" y="251" text-anchor="start">MTN VIEW</text>
-          </g>
-          <g class="svg-station is-primary" tabindex="0" data-station="Sunnyvale Transit Center" data-detail="Primary Hub · 07:30 AM departure · $5.50/day lot">
-            <circle cx="178" cy="226" r="8"/>
-            <text x="178" y="252" text-anchor="middle">SUNNYVALE</text>
-          </g>
-          <g class="svg-station" tabindex="0" data-station="Lawrence Station" data-detail="Intermediate shuttle stop · US-101 corridor">
-            <circle cx="266" cy="178" r="6"/>
-            <text x="266" y="160" text-anchor="middle">LAWRENCE</text>
-          </g>
-          <g class="svg-station" tabindex="0" data-station="Santa Clara Station" data-detail="Intermediate shuttle stop · Caltrain transfer">
-            <circle cx="386" cy="178" r="6"/>
-            <text x="386" y="160" text-anchor="middle">SANTA CLARA</text>
-          </g>
-          <g class="svg-station" tabindex="0" data-station="South Bay Express Loop" data-detail="Direct express shuttle bypass · Peak morning headway">
-            <circle cx="345" cy="268" r="5.5"/>
-            <text x="345" y="290" text-anchor="middle">EXPRESS BYPASS</text>
-          </g>
-          <g class="svg-station is-destination" tabindex="0" data-station="San José Campus HQ" data-detail="Final work destination · 4th St &amp; San Fernando St">
-            <rect x="557" y="175" width="18" height="18" rx="2"/>
-            <text x="566" y="163" text-anchor="end">SAN JOSÉ HQ</text>
-          </g>
-        </svg>
-        <div class="diagram-footer">
-          <div class="diagram-readout" id="diagram-readout">
-            <strong>Sunnyvale Transit Center</strong>
-            <span>Primary Hub · Hover or tap any station node to inspect corridor details</span>
-          </div>
-          <div class="diagram-keys">
-            <span><i class="key-line key-bart"></i>BART</span>
-            <span><i class="key-line key-shuttle"></i>Shuttle</span>
-            <span><i class="key-line key-express"></i>Express</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="corridor-ticker" aria-label="Live corridor highlights">
-    <div class="ticker-row">
-      <div class="ticker-track" id="ticker-primary">
-        <span class="ticker-group">
-          <span><b>SUNNYVALE TRANSIT CENTER</b> · CALTRAIN / VTA</span>
-          <span><b>BERRYESSA BART</b> · ORANGE &amp; GREEN LINES</span>
-          <span><b>LAWRENCE STATION</b> · SHUTTLE STOP 01</span>
-          <span><b>SANTA CLARA STATION</b> · SHUTTLE STOP 02</span>
-          <span><b>SAN JOSÉ CAMPUS</b> · WORK DESTINATION</span>
-          <span><b>PACIFIC TIME</b> · SCHEDULED HEADWAYS</span>
-        </span>
-        <span class="ticker-group" aria-hidden="true">
-          <span><b>SUNNYVALE TRANSIT CENTER</b> · CALTRAIN / VTA</span>
-          <span><b>BERRYESSA BART</b> · ORANGE &amp; GREEN LINES</span>
-          <span><b>LAWRENCE STATION</b> · SHUTTLE STOP 01</span>
-          <span><b>SANTA CLARA STATION</b> · SHUTTLE STOP 02</span>
-          <span><b>SAN JOSÉ CAMPUS</b> · WORK DESTINATION</span>
-          <span><b>PACIFIC TIME</b> · SCHEDULED HEADWAYS</span>
-        </span>
-      </div>
-    </div>
-    <div class="ticker-row ticker-row-dark">
-      <div class="ticker-track ticker-reverse">
-        <span class="ticker-group">
-          <span>WALK · BIKE · VTA BUS · BART · COMPANY SHUTTLE</span>
-          <span>LIVE GPS POLLING · 10S REFRESH</span>
-          <span>PARK &amp; RIDE · BIKELINK LOCKERS</span>
-          <span>DOOR-TO-DESK MULTIMODAL PLANNER</span>
-          <span>WALK · BIKE · VTA BUS · BART · COMPANY SHUTTLE</span>
-          <span>LIVE GPS POLLING · 10S REFRESH</span>
-        </span>
-        <span class="ticker-group" aria-hidden="true">
-          <span>WALK · BIKE · VTA BUS · BART · COMPANY SHUTTLE</span>
-          <span>LIVE GPS POLLING · 10S REFRESH</span>
-          <span>PARK &amp; RIDE · BIKELINK LOCKERS</span>
-          <span>DOOR-TO-DESK MULTIMODAL PLANNER</span>
-          <span>WALK · BIKE · VTA BUS · BART · COMPANY SHUTTLE</span>
-          <span>LIVE GPS POLLING · 10S REFRESH</span>
-        </span>
-      </div>
+  <section class="band page-heading" aria-labelledby="page-title">
+    <div class="band-inner">
+      <h1 id="page-title">Your commute</h1>
+      <nav class="commute-links" aria-label="Commute sections">
+        <a href="#workspace">Pickup and schedule</a>
+        <a href="#nearby-panel">Nearby places</a>
+        <a href="#directions-heading">Directions</a>
+        <a href="#commute-panel">Commute planner</a>
+      </nav>
     </div>
   </section>
 
@@ -188,12 +36,12 @@
     <div class="band-inner">
       <div class="intro">
         <div>
-          <p class="section-index">01 · LIVE NETWORK &amp; DISPATCH</p>
-          <h2 class="editorial-heading">Made for fast morning <em>dispatch clarity.</em></h2>
-          <p class="subtitle">Select a Bay Area pickup hub below to sync live corridor routes, departure timetables, nearby parking, and route directions.</p>
+
+          <h2 class="editorial-heading">Pickup hubs and schedules</h2>
+          <p class="subtitle">Choose a hub to view departures and shuttle arrivals.</p>
         </div>
         <div class="refresh-block">
-          <button id="refresh" disabled class="button secondary" type="button"><span aria-hidden="true">↻</span> Refresh network</button>
+          <button id="refresh" disabled class="button secondary" type="button">Refresh network</button>
           <p id="updated">Waiting for network</p>
         </div>
       </div>
@@ -201,18 +49,10 @@
       <div id="network-status" class="network-status" role="status" aria-live="polite">Loading shuttle network…</div>
 
       <section class="workspace" aria-label="Explore your commute" aria-busy="true" id="workspace">
-        <div class="workbench-chrome">
-          <div class="workbench-chrome-left">
-            <span class="chrome-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-            <button type="button" id="workbench-command-trigger" class="chrome-command-btn"><kbd>⌘K</kbd><span>Search street address, coordinates, or jump to hub…</span></button>
-          </div>
-          <span class="workbench-chrome-meta">SOUTH &amp; EAST BAY DISPATCH · PACIFIC TIME</span>
-        </div>
         <div class="workspace-grid">
         <aside class="hub-panel" aria-labelledby="hub-heading">
           <div class="section-heading"><h2 id="hub-heading">Pickup hubs <span id="hub-count" class="count">0</span></h2></div>
-          <p class="muted">Choose where your shuttle journey begins.</p>
-          <button type="button" class="button primary locate" id="locate" disabled><span aria-hidden="true">◎</span> Find my nearest hub</button>
+          <button type="button" class="button primary locate" id="locate" disabled>Find my nearest hub</button>
           <p class="small" id="location-status" role="status">Uses your location once to find a hub.</p>
           <details class="coordinate-details"><summary>Use address or coordinates instead</summary>
             <form id="street-address" novalidate>
@@ -231,7 +71,7 @@
 
         <section class="map-panel" aria-labelledby="map-heading">
           <div class="map-heading"><div><h2 id="map-heading" tabindex="-1">Your shuttle network</h2></div><div class="map-actions"><button type="button" id="retry-map" class="button secondary compact" hidden disabled>Retry map</button><button type="button" id="fit-map" disabled class="button secondary compact">View all</button></div></div>
-          <div id="map" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="Interactive Google map of pickup hubs, shuttle stops, reported shuttle positions and directions" role="region"><p class="map-placeholder">Loading map…</p></div>
+          <div id="map"{% if config['DEMO_SAMPLE_MAPS'] %} class="demo-network-map"{% endif %} data-demo-map="{{ 'true' if config['DEMO_SAMPLE_MAPS'] else 'false' }}" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="{{ "Sample shuttle network and positions" if config['DEMO_SAMPLE_MAPS'] else "Interactive Google map of pickup hubs, shuttle stops, reported shuttle positions and directions" }}" role="region"><p class="map-placeholder">Loading map…</p></div>
           <p id="map-status" class="map-status" role="status"></p>
           <div class="map-legend"><span><i class="legend-dot hub-dot"></i>Pickup hub</span><span><i class="legend-dot stop-dot"></i>Route stop</span><span><i class="legend-dot shuttle-dot"></i>Shuttle</span><span><i class="legend-route"></i>Directions</span></div>
           <p class="map-disclaimer">Dashed lines connect scheduled stops. Solid lines show your requested directions. Shuttle positions refresh every 10 seconds.</p>
@@ -252,8 +92,8 @@
     <div class="band-inner">
       <div class="nearby-header">
         <div>
-          <p class="section-index">02 · FIRST-MILE &amp; SURROUNDINGS</p>
-          <h2 id="nearby-heading" class="editorial-heading">Built for every mile <em>around your stop.</em></h2>
+
+          <h2 id="nearby-heading" class="editorial-heading">Nearby places</h2>
           <p id="nearby-hub-label" class="muted">Choose a pickup hub above to explore parking, transit, and nearby spots.</p>
         </div>
         <div class="nearby-tabs" role="group" aria-label="Nearby place categories">
@@ -275,13 +115,14 @@
   <section class="band band-parchment" aria-labelledby="directions-heading">
     <div class="band-inner directions-panel">
       <div class="directions-form-area">
-        <p class="section-index">03 · FIRST-MILE ROUTING</p>
-        <h2 id="directions-heading" class="editorial-heading">Directions to <em>your hub</em></h2>
+
+        <h2 id="directions-heading" class="editorial-heading">Directions to your hub</h2>
         <p id="directions-destination" class="muted">Choose a pickup hub above.</p>
         <form id="directions-form" novalidate>
           <label for="directions-origin">Starting address</label>
+          {% if config['DEMO_SAMPLE_MAPS'] %}<p class="directions-help">Class demo address: {{ config['DEMO_SAMPLE_ADDRESS'] }}</p>{% endif %}
           <input id="directions-origin" name="origin" type="text" autocomplete="off" maxlength="500" placeholder="e.g. 1 Washington Square, San Jose" aria-autocomplete="list" aria-describedby="directions-privacy directions-error">
-          <p id="directions-privacy" class="directions-help">Your starting address is sent to Google Maps to calculate directions.</p>
+          <p id="directions-privacy" class="directions-help">{% if config['DEMO_SAMPLE_MAPS'] %}Sample estimates use local demo data.{% else %}Your starting address is sent to Google Maps to calculate directions.{% endif %}</p>
           <fieldset class="travel-modes">
             <legend>How are you getting there?</legend>
             <label><input type="radio" name="travelMode" value="WALK" checked> Walk</label>
@@ -309,12 +150,12 @@
     <div class="band-inner">
       <div class="commute-header">
         <div>
-          <p class="section-index">04 · DOOR-TO-DESK PLANNER</p>
-          <h2 id="commute-heading" class="editorial-heading">One unified <em>commute timeline.</em></h2>
+
+          <h2 id="commute-heading" class="editorial-heading">Commute planner</h2>
         </div>
         <p id="commute-company-destination" class="muted">Company destination loads automatically after sign-in.</p>
       </div>
-      <p id="commute-guest-note" class="muted">Log in with your company credentials to update your profile, save your home address, view your assigned shuttle, and plan commutes to your workplace.</p>
+      <p id="commute-guest-note" class="muted">Sign in to update your account, view your shuttle assignment, and plan your commute.</p>
       <div id="commute-authenticated" hidden>
         <div class="commute-grid">
           <div class="commute-profile-area">
@@ -329,7 +170,6 @@
               <p id="home-address-status" class="directions-help" role="status"></p>
               <button id="save-home-address" type="submit" class="button secondary">Save home address</button>
             </form>
-            <!-- Self-service account info & password editor for signed-in users -->
             <details class="coordinate-details">
               <summary>Edit your account details &amp; password</summary>
               <form id="profile-account-form" class="admin-form" novalidate>
@@ -394,7 +234,7 @@
 
 <footer class="band band-forest site-footer">
   <div class="band-inner footer-inner">
-    <span>ShuttleScope <span aria-hidden="true">/</span> CMPE 272 · Bay Area Shuttle Coordination</span>
+    <span>ShuttleScope</span>
     <span>All shuttle times are shown in Pacific time (America/Los_Angeles).</span>
   </div>
 </footer>

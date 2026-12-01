@@ -113,18 +113,19 @@ def account_page(mode="login", errors=None, message=None, status=200):
         return jsonify(error=message or "Check the highlighted fields.", errors=errors), status
     values = {"email": request.form.get("email", "")[:EMAIL_MAX]}
     return render_template("account.html", mode="login", errors=errors,
-                           message=message, values=values), status
+                           message=message, values=values,
+                           portal=(request.view_args or {}).get('portal')), status
 
 
 # Establish a permanent authenticated session after login and redirect to dashboard.
-def signed_in(user):
+def signed_in(user, destination="dashboard"):
     session.clear()
     session["user_id"] = user.id
     session.permanent = True
     csrf_token()
     if wants_json():
-        return jsonify(redirect=url_for("dashboard"))
-    return redirect(url_for("dashboard"), code=303)
+        return jsonify(redirect=url_for(destination))
+    return redirect(url_for(destination), code=303)
 
 
 # Populate flask.g.user from the session cookie for pages and identity-aware APIs.
@@ -200,10 +201,12 @@ def no_account_cache(response):
 
 # Render the login form or authenticate an existing active user with constant-time check.
 @auth.route("/login", methods=["GET", "POST"])
-@limiter.limit("5 per minute", methods=["POST"])
-def login():
+@auth.route("/login/<any(admin,employee):portal>", methods=["GET", "POST"])
+@limiter.shared_limit("5 per minute", scope="account-login", methods=["POST"])
+def login(portal=None):
     if g.user:
-        return redirect(url_for("dashboard"))
+        destination = "admin.admin_portal" if portal == "admin" and g.user.role == "ADMIN" else "dashboard"
+        return redirect(url_for(destination))
     if request.method == "GET":
         return account_page("login")
     password = request.form.get("password", "")
@@ -224,7 +227,11 @@ def login():
         return account_page("login", message="Email or password is incorrect.", status=401)
     if not user.is_active:
         return account_page("login", message="This account is deactivated. Contact an administrator.", status=403)
-    return signed_in(user)
+    if portal == "admin" and user.role != "ADMIN":
+        return account_page("login", message="Use employee sign in for this account.", status=403)
+    if portal == "employee" and user.role == "ADMIN":
+        return account_page("login", message="Use admin sign in for this account.", status=403)
+    return signed_in(user, "admin.admin_portal" if portal == "admin" else "dashboard")
 
 
 # Clear the user session cookie and return JSON redirect or HTTP redirect to dashboard.

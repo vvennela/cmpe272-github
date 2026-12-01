@@ -4,9 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>ShuttleScope · Administration Portal</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  {% include '_theme.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   <script type="module" src="{{ url_for('static', filename='admin.js') }}"></script>
 </head>
@@ -14,18 +12,17 @@
 <a class="skip" href="#main">Skip to admin portal</a>
 {% include '_header.html' %}
 
-<!-- Shared editorial hero & section navigation for operations portal -->
 <main id="main" class="editorial-main">
   <section class="band band-forest admin-hero" aria-labelledby="admin-title">
     <div class="band-inner">
       <div class="intro admin-intro">
         <div>
-          <p class="chapter-kicker">Operations Control</p>
-          <h1 id="admin-title">Administration <em>portal</em></h1>
-          <p class="subtitle">Manage company destinations, fleet vehicles, pickup locations, route timetables, drivers, and employee assignments.</p>
+
+          <h1 id="admin-title">Administration portal</h1>
+          <p class="subtitle">Manage drivers, vehicles, schedules, and rider assignments.</p>
         </div>
         <div class="refresh-block">
-          <button id="admin-refresh" disabled class="button ghost-light" type="button">↻ Refresh operations</button>
+          <button id="admin-refresh" disabled class="button ghost-light" type="button">Refresh operations</button>
           <p id="admin-status" role="status" aria-live="polite">Loading operations…</p>
         </div>
       </div>
@@ -44,22 +41,18 @@
         <a class="admin-metric" href="#location-heading">
           <span class="metric-label">Hubs</span>
           <strong id="metric-hubs">—</strong>
-          <small>Active pickup locations</small>
         </a>
         <a class="admin-metric" href="#shuttle-heading">
           <span class="metric-label">Shuttles</span>
           <strong id="metric-shuttles">—</strong>
-          <small>Registered vehicles</small>
         </a>
         <a class="admin-metric" href="#route-heading">
           <span class="metric-label">Routes</span>
           <strong id="metric-routes">—</strong>
-          <small>Configured schedules</small>
         </a>
         <a class="admin-metric" href="#employee-heading">
           <span class="metric-label">Employees</span>
           <strong id="metric-employees">—</strong>
-          <small>Account roster</small>
         </a>
       </section>
     </div>
@@ -67,8 +60,8 @@
 
   <section class="band band-parchment admin-section" aria-labelledby="fleet-heading" id="fleet-planning">
     <div class="band-inner">
-      <p class="section-index">01 · FLEET OPTIMIZATION</p>
-      <h2 id="fleet-heading" class="editorial-heading">Morning <em>fleet planning</em></h2>
+
+      <h2 id="fleet-heading" class="editorial-heading">Morning fleet planning</h2>
       <form id="fleet-form">
         <fieldset id="fleet-inputs" disabled>
           <div class="fleet-fields">
@@ -105,9 +98,9 @@
 
   <section class="band band-linen admin-section" aria-labelledby="monitoring-heading">
     <div class="band-inner">
-      <p class="section-index">02 · LIVE DISPATCH</p>
+
       <div class="section-heading">
-        <div><h2 id="monitoring-heading" class="editorial-heading">Route &amp; <em>fleet monitoring</em></h2></div>
+        <div><h2 id="monitoring-heading" class="editorial-heading">Route &amp; fleet monitoring</h2></div>
       </div>
       <div id="monitoring-grid" class="admin-list"><p class="empty">Loading monitoring snapshot…</p></div>
     </div>
@@ -116,8 +109,8 @@
   <section class="band band-parchment admin-section">
     <div class="band-inner admin-grid">
       <section class="admin-column" aria-labelledby="company-heading">
-        <p class="section-index">03 · WORKPLACE</p>
-        <h2 id="company-heading" class="editorial-heading">Company <em>destination</em></h2>
+
+        <h2 id="company-heading" class="editorial-heading">Company destination</h2>
         <form id="company-form" class="admin-form" novalidate>
           <label for="company-name">Company name</label>
           <input id="company-name" type="text" required maxlength="255">
@@ -133,8 +126,8 @@
       </section>
 
       <section class="admin-column admin-column-split" aria-labelledby="shuttle-heading">
-        <p class="section-index">04 · VEHICLES</p>
-        <h2 id="shuttle-heading" class="editorial-heading">Shuttle <em>vehicles</em></h2>
+
+        <h2 id="shuttle-heading" class="editorial-heading">Shuttle vehicles</h2>
         <form id="shuttle-form" class="admin-form" novalidate>
           <label for="shuttle-name">Vehicle name / label</label>
           <input id="shuttle-name" type="text" placeholder="Shuttle West-1">
@@ -155,8 +148,8 @@
   <section class="band band-linen admin-section">
     <div class="band-inner admin-grid">
       <section class="admin-column" aria-labelledby="location-heading">
-        <p class="section-index">05 · CONFIGURED HUBS</p>
-        <h2 id="location-heading" class="editorial-heading">Pickup <em>locations</em></h2>
+
+        <h2 id="location-heading" class="editorial-heading">Pickup locations</h2>
         <form id="location-form" class="admin-form" novalidate>
           <label for="location-type">Location type</label>
           <select id="location-type">
@@ -194,8 +187,8 @@
       </section>
 
       <section class="admin-column admin-column-split" aria-labelledby="route-heading">
-        <p class="section-index">06 · TIMETABLES</p>
-        <h2 id="route-heading" class="editorial-heading">Shuttle <em>routes</em></h2>
+
+        <h2 id="route-heading" class="editorial-heading">Shuttle routes</h2>
         <form id="route-form" class="admin-form" novalidate>
           <label for="route-name">Route name</label>
           <input id="route-name" type="text" placeholder="Morning Express">
@@ -227,19 +220,18 @@
     </div>
   </section>
 
-  <!-- Driver account creation, activation & removal -->
   <section class="band band-parchment admin-section" aria-labelledby="driver-heading">
     <div class="band-inner">
       <div class="section-heading">
         <div>
-          <p class="section-index">07 · DRIVERS</p>
-          <h2 id="driver-heading" class="editorial-heading">Shuttle <em>drivers</em></h2>
+
+          <h2 id="driver-heading" class="editorial-heading">Shuttle drivers</h2>
         </div>
       </div>
       <div class="employee-create-panel">
         <div>
           <h3>Create driver account</h3>
-          <p class="muted">Add a shuttle driver account (DRIVER role). Share the initial password (at least 15 characters) securely so the driver can sign in and stream shuttle GPS.</p>
+          <p class="muted">Create an account for a driver who shares shuttle GPS.</p>
         </div>
         <form id="driver-create-form" class="employee-create-form">
           <label for="driver-create-name">Full name
@@ -262,13 +254,12 @@
     </div>
   </section>
 
-  <!-- Employee creation, search, assignments & deactivation -->
   <section class="band band-stone admin-section" aria-labelledby="employee-heading">
     <div class="band-inner">
       <div class="section-heading">
         <div>
-          <p class="section-index">08 · WORKFORCE</p>
-          <h2 id="employee-heading" class="editorial-heading">Employees &amp; <em>assignments</em></h2>
+
+          <h2 id="employee-heading" class="editorial-heading">Employees &amp; assignments</h2>
         </div>
         <form id="employee-search-form" novalidate class="inline-form">
           <input id="employee-search" type="search" placeholder="Search name, email, or address" aria-label="Search employees">
@@ -308,7 +299,7 @@
 
 <footer class="band band-forest site-footer">
   <div class="band-inner footer-inner">
-    <span>ShuttleScope <span aria-hidden="true">/</span> Operations Control</span>
+    <span>ShuttleScope</span>
     <span>All schedules stored in Pacific time.</span>
   </div>
 </footer>

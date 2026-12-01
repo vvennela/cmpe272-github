@@ -1,0 +1,47 @@
+:root {
+  color-scheme: dark;
+  --bg-canvas: #0c1725;
+  --bg-surface: #142638;
+  --bg-elevated: #1c3045;
+  --bg-splash: #182e45;
+  --bg-row-active: #263e57;
+  --ink: #fff4df;
+  --ink-soft: #e7e5df;
+  --muted: #becbd6;
+  --subtle: #a6b7c8;
+  --brand: #adc7ed;
+  --brand-fill: #315781;
+  --brand-soft: #c0d8f8;
+  --action: #fff4df;
+  --action-hover: #f0dfbc;
+  --action-ink: #14202a;
+  --sage: #b7d3bc;
+  --copper: #e6a881;
+  --copper-hover: #efbd9e;
+  --live: #66c693;
+  --canvas: var(--bg-canvas);
+  --surface: var(--bg-surface);
+  --stone: var(--bg-surface);
+  --tint: var(--bg-elevated);
+  --line: rgb(191 214 238 / .19);
+  --line-soft: rgb(191 214 238 / .10);
+  --line-strong: rgb(191 214 238 / .38);
+  --line-dark: var(--line);
+  --accent: var(--copper);
+  --error: #ffaaa3;
+  --scroll: #3c526b;
+  --scroll-hover: #576f88;
+  --scroll-active: #7890ab;
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-lg: 12px;
+  --font-body: Geist, system-ui, sans-serif;
+  --font-display: Baskervville, Georgia, serif;
+  --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Product pages use the same upright serif as the entrance wordmark. */
+body:not(.entrance-body) {
+  --font-body: var(--font-display);
+  --font-data: var(--font-display);
+}

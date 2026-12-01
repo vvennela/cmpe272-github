@@ -1,0 +1,52 @@
+name: shuttlescope-demo
+
+services:
+  demo-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: shuttlescope_demo
+      POSTGRES_USER: shuttlescope_demo
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "shuttlescope_demo", "-d", "shuttlescope_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - demo_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/example_network.sql:/docker-entrypoint-initdb.d/02-example-network.sql:ro
+    networks:
+      - demo-db
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg2://shuttlescope_demo@demo-db:5432/shuttlescope_demo
+      DEMO_LIVE_GOOGLE: ${DEMO_LIVE_GOOGLE:-0}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      GOOGLE_MAPS_BROWSER_API_KEY: ${GOOGLE_MAPS_BROWSER_API_KEY:-}
+      GOOGLE_MAPS_MAP_ID: ${GOOGLE_MAPS_MAP_ID:-DEMO_MAP_ID}
+    command:
+      - sh
+      - -ec
+      - |
+        export SESSION_SECRET="$$(python -c 'import secrets; print(secrets.token_hex(32))')"
+        exec python -m demo_app
+    ports:
+      - "127.0.0.1:5273:5000"
+    depends_on:
+      demo-db:
+        condition: service_healthy
+    networks:
+      - default
+      - demo-db
+
+networks:
+  demo-db:
+    internal: true
+
+volumes:
+  demo_data:

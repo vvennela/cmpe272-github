@@ -144,7 +144,7 @@
       const attrNames = Array.isArray(place.attributions)
         ? place.attributions.map((a) => a?.provider).filter(Boolean)
         : [];
-      const attr = text('span', attrNames.length ? `Google Maps · ${attrNames.join(', ')}` : 'Google Maps', 'google-attribution');
+      const attr = text('span', place.demo ? 'Class demo sample' : attrNames.length ? `Google Maps · ${attrNames.join(', ')}` : 'Google Maps', 'google-attribution');
       attr.setAttribute('translate', 'no');
       actions.append(attr);
       card.append(actions);

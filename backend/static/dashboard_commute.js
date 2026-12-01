@@ -93,6 +93,17 @@
           it.warnings.forEach((w) => card.append(text('p', w, 'muted')));
         }
 
+        const totalMins = Math.max(1, it.legs.reduce((sum, leg) => sum + (Number(leg.durationMinutes) || 0), 0));
+        const gantt = text('div', '', 'commute-gantt');
+        gantt.setAttribute('aria-hidden', 'true');
+        it.legs.forEach((leg) => {
+          const mins = Math.max(1, Number(leg.durationMinutes) || 0);
+          const cls = leg.mode === 'SHUTTLE' ? 'leg-shuttle' : leg.mode === 'BART' ? 'leg-bart' : leg.mode === 'BUS' ? 'leg-bus' : '';
+          const seg = text('span', `${leg.mode} ${mins}m`, `commute-gantt-leg ${cls}`.trim());
+          seg.style.flex = `${Math.max(1, mins)} 1 ${Math.max(54, Math.round((mins / totalMins) * 260))}px`;
+          gantt.append(seg);
+        });
+        card.append(gantt);
         const legsList = text('ol', '', 'stops');
         it.legs.forEach((leg) => {
           const provider = {

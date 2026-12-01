@@ -4,6 +4,66 @@
   const ctx = window.ShuttleScopeDashboard;
   const { $, text, color, fixClock, state, mapState, tracking, directions } = ctx;
 
+  const demoMap = $('map')?.dataset.demoMap === 'true';
+
+  function renderDemoNetwork() {
+    const container = $('map');
+    const hubs = state.hubs;
+    const stopped = state.routes.flatMap((route) => route.stops.map((stop) => stop.position));
+    const vehicles = state.shuttles.filter(hasMarker);
+    const path = directions.path || [];
+    const points = [...hubs.map((hub) => hub.position), ...stopped, ...vehicles.map((vehicle) => vehicle.position), ...path];
+    if (!points.length) {
+      container.replaceChildren(text('p', 'Waiting for demo network data…', 'map-placeholder'));
+      return;
+    }
+    const left = Math.min(...points.map((point) => point.lng));
+    const top = Math.max(...points.map((point) => point.lat));
+    const spanX = Math.max(0.01, Math.max(...points.map((point) => point.lng)) - left);
+    const spanY = Math.max(0.01, top - Math.min(...points.map((point) => point.lat)));
+    const project = (point) => [13 + 74 * (point.lng - left) / spanX, 14 + 72 * (top - point.lat) / spanY];
+    const plot = document.createElement('canvas');
+    plot.width = 800;
+    plot.height = 480;
+    plot.setAttribute('aria-hidden', 'true');
+    const ctx = plot.getContext('2d');
+    function line(positions, stroke, dashed) {
+      const coordinates = positions.map(project);
+      ctx.beginPath();
+      for (const [x, y] of coordinates) ctx.lineTo(x * 8, y * 4.8);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash(dashed ? [8, 6] : []);
+      ctx.stroke();
+    }
+    for (const route of state.routes) {
+      const hub = hubs.find((item) => item.id === route.hubId);
+      if (hub) line([hub.position, ...route.stops.map((stop) => stop.position)], '#adc7ed', true);
+    }
+    if (path.length > 1) line(path, '#fff4df', false);
+    container.replaceChildren(plot);
+    function pin(element, point) {
+      const [left, top] = project(point);
+      element.style.left = left + '%';
+      element.style.top = top + '%';
+      container.append(element);
+    }
+    for (const hub of hubs) {
+      const button = text('button', hub.name, 'demo-map-pin');
+      button.type = 'button';
+      button.dataset.hub = hub.id;
+      button.setAttribute('aria-pressed', String(hub.id === state.selected));
+      button.addEventListener('click', () => {
+        ctx.selectHub(hub.id);
+        container.querySelector('[aria-pressed="true"]')?.focus();
+      });
+      pin(button, hub.position);
+    }
+    for (const vehicle of vehicles) {
+      pin(text('span', 'Shuttle ' + vehicle.id + ' · ' + vehicle.status, 'demo-map-vehicle'), vehicle.position);
+    }
+  }
+
   // Show the map placeholder and fallback controls when Google Maps fails or is unconfigured.
   function mapFailure(message) {
     $('map-status').textContent = message;
@@ -166,6 +226,7 @@
 
   // Synchronize hub markers, selected route stop connections, shuttles, and directions on one map.
   function renderMap() {
+    if (demoMap) { renderDemoNetwork(); return; }
     if (!mapState.instance) return;
     clearOverlays();
     mapState.info?.close();
@@ -240,6 +301,11 @@
 
   // Initialize the shared Google Map instance once and handle SDK/auth fallback.
   async function initMap() {
+    if (demoMap) {
+      $('map-status').textContent = 'Class demo diagram · Sample routes and positions';
+      renderDemoNetwork();
+      return null;
+    }
     if (mapState.instance) return mapState.instance;
     if (mapState.ready) return mapState.ready;
 
@@ -268,6 +334,7 @@
           mapTypeControl: false,
           streetViewControl: false,
           gestureHandling: 'cooperative',
+          ...(maps.ColorScheme?.DARK ? { colorScheme: maps.ColorScheme.DARK } : {}),
         });
         mapState.info = new maps.InfoWindow();
         renderMap();
@@ -316,6 +383,7 @@
   }
 
   Object.assign(ctx, {
+    demoMap,
     loadGoogleMaps,
     fitPoints,
     fitMap,

@@ -54,15 +54,32 @@ class AccountTest(unittest.TestCase):
     def test_public_signup_is_disabled_and_portal_is_login_only(self):
         self.assertEqual(self.client.get("/signup").status_code, 404)
         self.assertEqual(self.client.post("/signup", data={}).status_code, 404)
-        splash_html = self.client.get("/").data
-        self.assertIn(b"Sign in", splash_html)
-        login_html = self.client.get("/login").data
-        self.assertIn(b"Log in", login_html)
-        for html in (splash_html, login_html):
-            self.assertIn(b'action="/login"', html)
-            self.assertNotIn(b"Create account", html)
-            self.assertNotIn(b"Create an account", html)
+        splash = self.client.get("/").data
+        self.assertIn(b'href="/login/employee"', splash)
+        self.assertIn(b'href="/login/admin"', splash)
+        self.assertNotIn(b'<form', splash)
+        for page in ("/login", "/login/employee", "/login/admin"):
+            html = self.client.get(page).data
+            self.assertIn(f'action="{page}"'.encode(), html)
             self.assertNotIn(b"/signup", html)
+
+    def test_role_specific_sign_in(self):
+        self.create_account()
+        self.create_account(email="admin@example.com", role="ADMIN")
+        self.create_account(email="driver@example.com", role="DRIVER")
+
+        def sign_in(page, email):
+            return self.client.post(page, data={
+                "csrf_token": self.csrf(page), "email": email, "password": "A long test passphrase!",
+            }, headers={"Accept": "application/json"})
+
+        self.assertEqual(sign_in("/login/admin", "commuter@example.com").status_code, 403)
+        self.assertEqual(sign_in("/login/employee", "admin@example.com").status_code, 403)
+        self.assertEqual(sign_in("/login/employee", "driver@example.com").json, {"redirect": "/"})
+        self.logout()
+        self.assertEqual(sign_in("/login/employee", "commuter@example.com").json, {"redirect": "/"})
+        self.logout()
+        self.assertEqual(sign_in("/login/admin", "admin@example.com").json, {"redirect": "/admin"})
 
     def test_login_normalizes_email_and_rotates_csrf(self):
         self.create_account()
@@ -110,7 +127,7 @@ class AccountTest(unittest.TestCase):
         with self.client.session_transaction() as session:
             self.assertNotIn("user_id", session)
         home_html = self.client.get("/").data
-        self.assertIn(b"Sign in", home_html)
+        self.assertIn(b"Employee sign in", home_html)
         self.assertNotIn(b"Create account", home_html)
 
     def test_stale_user_session_becomes_anonymous(self):
@@ -233,7 +250,7 @@ class AccountTest(unittest.TestCase):
         anonymous = self.client.get("/")
         self.assertEqual(anonymous.status_code, 200)
         self.assertIn(b'id="splash-gate"', anonymous.data)
-        self.assertIn(b"Enter ShuttleScope", anonymous.data)
+        self.assertIn(b"Employee sign in", anonymous.data)
         self.assertNotIn(b"Create account", anonymous.data)
         self.assertNotIn(b'id="workspace"', anonymous.data)
         self.assertNotIn(b'id="directions-form"', anonymous.data)

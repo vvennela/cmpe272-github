@@ -1,51 +1,32 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Log in · ShuttleScope</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% set heading = 'Admin sign in' if portal == 'admin' else 'Employee sign in' if portal == 'employee' else 'Sign in' %}
+  <title>{{ heading }} · ShuttleScope</title>
+  {% include '_theme.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='entrance.css') }}">
   <script defer src="{{ url_for('static', filename='account.js') }}"></script>
 </head>
-<body>
-<a class="skip" href="#main">Skip to login form</a>
-{% include '_header.html' %}
-
-<main class="account-split" id="main">
-  <!-- Left editorial showcase panel -->
-  <section class="account-showcase" aria-labelledby="account-intro-title">
-    <div class="account-showcase-inner">
-      <p class="chapter-kicker">ShuttleScope Rider Portal</p>
-      <h1 id="account-intro-title">Access your <em>daily route.</em></h1>
-      <p class="account-lead">View your assigned pickup hub, receive near-arrival vehicle alerts, and compare BART, bus, and company shuttle itineraries.</p>
-      <ul class="account-facts">
-        <li><span>01</span>Personal pickup timetable in Pacific time</li>
-        <li><span>02</span>Live shuttle arrival alerts within 5 minutes of pickup</li>
-        <li><span>03</span>Saved home coordinates for door-to-desk planning</li>
-      </ul>
-      <a class="account-back" href="{{ url_for('dashboard') }}">← Return to ShuttleScope entrance</a>
-    </div>
-  </section>
-
-  <!-- Right login-only panel -->
-  <section class="account-surface" aria-labelledby="account-heading">
-    <div class="account-panel">
-      <p class="section-index">SIGN IN</p>
-      <h2 id="account-heading" class="editorial-heading">Log in to ShuttleScope</h2>
-      <p class="account-description">Enter the email and password provided by your administrator to continue.</p>
-      <form id="account-form" method="post" action="{{ url_for('auth.login') }}" novalidate data-mode="login">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <p id="account-error" class="account-error" role="alert" tabindex="-1">{{ message or '' }}</p>
-        <div class="account-field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required value="{{ values.get('email', '') }}" aria-invalid="{{ 'true' if errors.get('email') else 'false' }}" aria-describedby="email-error"><p id="email-error" class="field-error">{{ errors.get('email', '') }}</p></div>
-        <div class="account-field"><label for="password">Password</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-invalid="{{ 'true' if errors.get('password') else 'false' }}" aria-describedby="password-help password-error"><button type="button" class="password-toggle" disabled data-password-toggle="password" aria-label="Show password" aria-pressed="false">Show</button></div><p id="password-help" class="account-help">Use the password you created for this account.</p><p id="password-error" class="field-error">{{ errors.get('password', '') }}</p></div>
-        <button id="account-submit" class="button primary" type="submit" {% if not config['SECRET_KEY'] %}disabled{% endif %}>Log in</button>
-        <p id="account-status" class="account-help" role="status" aria-live="polite"></p>
-      </form>
-      <p class="account-switch">Accounts are created by company administrators. Contact an administrator if you need access.</p>
-    </div>
-  </section>
-</main>
+<body class="portal-body">
+  <main class="portal" aria-labelledby="account-heading">
+    <a class="portal-back" href="{{ url_for('dashboard') }}">← ShuttleScope</a>
+    <h1 id="account-heading">{{ heading }}</h1>
+    <form id="account-form" method="post" action="{{ url_for('auth.login', portal=portal|default(none)) }}" novalidate data-mode="login">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <p id="account-error" class="account-error" role="alert" tabindex="-1">{{ message or '' }}</p>
+      <div class="account-field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required value="{{ values.get('email', '') }}" aria-invalid="{{ 'true' if errors.get('email') else 'false' }}" aria-describedby="email-error"><p id="email-error" class="field-error">{{ errors.get('email', '') }}</p></div>
+      <div class="account-field"><label for="password">Password</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-invalid="{{ 'true' if errors.get('password') else 'false' }}" aria-describedby="password-help password-error"><button type="button" class="password-toggle" disabled data-password-toggle="password" aria-label="Show password" aria-pressed="false">Show</button></div><p id="password-help" class="account-help">Use the password provided for your account.</p><p id="password-error" class="field-error">{{ errors.get('password', '') }}</p></div>
+      <button id="account-submit" class="button primary" type="submit" {% if not config['SECRET_KEY'] %}disabled{% endif %}>Sign in</button>
+      <p id="account-status" class="account-help" role="status" aria-live="polite"></p>
+    </form>
+    {% if portal == 'admin' %}
+    <p class="portal-links"><a href="{{ url_for('auth.login', portal='employee') }}">Employee sign in</a></p>
+    {% else %}
+    <p class="portal-links"><a href="{{ url_for('hub_finder') }}">Find a shuttle hub</a></p>
+    {% endif %}
+  </main>
 </body>
 </html>

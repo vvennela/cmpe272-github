@@ -88,7 +88,7 @@ class BrowserJourney:
         from playwright.sync_api import expect
 
         expect(page.locator("#workspace")).to_have_attribute("aria-busy", "false")
-        page.locator(".coordinate-details summary").click()
+        page.get_by_text("Use address or coordinates instead", exact=True).click()
         page.get_by_label("Street address", exact=True).fill(address)
         with page.expect_response(lambda r: r.url.endswith("/api/map/hubs/nearest")) as lookup:
             page.get_by_role("button", name="Find nearest hub by address").click()
@@ -241,9 +241,12 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
             payload = google_response(*args, **kwargs)
             return Mock(status=200, read=lambda: json.dumps(payload).encode())
         connection.return_value.getresponse.side_effect = respond
+        self.page.route("**/api/map/hubs/*/nearby?*", lambda route: route.fulfill(json={"places": []}))
         self.page.goto(self.base + "/")
         expect(self.page.locator("#splash-gate")).to_be_visible()
         expect(self.page.locator("#workspace")).to_have_count(0)
+        self.page.get_by_role("link", name="Scroll down to sign in").click()
+        self.page.get_by_role("link", name="Employee sign in").click()
         self.page.get_by_label("Email").fill("browser-rider@example.com")
         self.page.get_by_label("Password", exact=True).fill(password)
         self.page.locator("#account-submit").click()

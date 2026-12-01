@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Find your closest employee shuttle hub, walking route, and next pickup.">
+  <title>Find a shuttle hub · ShuttleScope</title>
+  {% include '_theme.html' %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}">
+  <script defer src="{{ url_for('static', filename='landing.js') }}"></script>
+</head>
+<body class="splash-body">
+  <a class="skip" href="#finder-heading">Skip to hub finder</a>
+  <header class="landing-header landing-width">
+    <span class="landing-brand">ShuttleScope</span>
+    <a class="button secondary landing-signin" href="{{ url_for('auth.login', portal='employee') }}">Employee sign in</a>
+  </header>
+  <main id="hub-finder">
+    <section class="landing-hero landing-width" aria-labelledby="splash-title">
+      <div class="landing-intro">
+        <h1 id="splash-title">Find your shuttle hub</h1>
+        <p>Find your pickup and check the next scheduled departure.</p>
+        <dl id="landing-metrics" class="landing-metrics" hidden>
+          <div><dt>Active pickup hubs</dt><dd id="landing-hub-count"></dd></div>
+          <div><dt>Scheduled routes</dt><dd id="landing-route-count"></dd></div>
+        </dl>
+      </div>
+
+      <section class="landing-finder" aria-labelledby="finder-heading">
+        <h2 id="finder-heading" tabindex="-1">Find your nearest shuttle hub</h2>
+        <button id="landing-locate" class="button primary" type="button" disabled>Use my current location</button>
+        <form id="landing-search">
+          <label for="landing-address">Starting address or hub</label>
+          <div class="landing-search-row">
+            <input id="landing-address" list="landing-suggestions" autocomplete="street-address" maxlength="500" required placeholder="Street address or pickup hub">
+            <datalist id="landing-suggestions"></datalist>
+            <button id="landing-submit" class="button secondary" type="submit" disabled>Find hub</button>
+          </div>
+        </form>
+        <noscript><p>Turn on JavaScript to use the hub finder.</p></noscript>
+{% if config['DEMO_SAMPLE_MAPS'] %}<p class="landing-status">Class demo address: {{ config['DEMO_SAMPLE_ADDRESS'] }}</p>{% endif %}
+        <p id="landing-status" class="landing-status" role="status">Use your location once or enter a starting address.</p>
+        <div class="landing-board" aria-busy="false" id="landing-board">
+          <div id="landing-empty" class="landing-empty">Your pickup hub and departure will appear here.</div>
+          <div id="landing-loading" class="landing-skeleton" aria-hidden="true" hidden><span></span><span></span><span></span></div>
+          <article id="landing-result" hidden>
+            <h3 id="landing-hub-name"></h3>
+            <p id="landing-hub-address"></p>
+            <dl class="landing-result-data">
+              <div><dt id="landing-walk-label">Walk to hub</dt><dd id="landing-walk"></dd></div>
+              <div><dt id="landing-time-label">Next departure</dt><dd id="landing-time"></dd></div>
+            </dl>
+            <p id="landing-route"></p>
+          </article>
+        </div>
+      </section>
+    </section>
+
+    <section class="landing-steps landing-width" aria-labelledby="steps-heading">
+      <h2 id="steps-heading">How it works</h2>
+      <ol>
+        <li><strong>Share your location</strong><p>Use your current location or enter where you’re starting.</p></li>
+        <li><strong>Match the nearest hub</strong><p>Check the pickup address and walking estimate.</p></li>
+        <li><strong>Board on time</strong><p>Check the departure before heading to your stop.</p></li>
+      </ol>
+    </section>
+
+  </main>
+</body>
+</html>

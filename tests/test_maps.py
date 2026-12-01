@@ -255,8 +255,9 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(self.client.get("/healthz").json, {"status": "ok"})
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Your commute, connected.", response.data)
-        self.assertIn(b'novalidate', response.data)
+        self.assertIn(b'id="splash-gate"', response.data)
+        self.assertIn(b'href="/login/employee"', response.data)
+        self.assertNotIn(b'id="directions-form"', response.data)
         for path in ("/static/dashboard.js", "/static/dashboard.css"):
             with self.client.get(path) as asset:
                 self.assertEqual(asset.status_code, 200)

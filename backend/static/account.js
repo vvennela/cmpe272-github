@@ -1,30 +1,6 @@
 (() => {
   'use strict';
 
-  // Animate the split-flap phrase and live Pacific clock on the splash gate when present.
-  const splashFlap = document.getElementById('splash-flap');
-  if (splashFlap) {
-    const phrase = (splashFlap.dataset.flapText || 'PRIVATE NETWORK').toUpperCase();
-    splashFlap.replaceChildren();
-    Array.from(phrase).forEach((ch, idx) => {
-      const tile = document.createElement('span');
-      tile.className = ch === ' ' ? 'flap-tile is-space' : 'flap-tile is-flipping';
-      tile.textContent = ch === ' ' ? '' : ch;
-      tile.style.animationDelay = `${Math.min(idx * 24, 320)}ms`;
-      splashFlap.append(tile);
-    });
-  }
-  const splashClock = document.getElementById('splash-clock');
-  if (splashClock) {
-    const fmt = new Intl.DateTimeFormat('en-US', {
-      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-      timeZone: 'America/Los_Angeles', timeZoneName: 'short',
-    });
-    const renderClock = () => { splashClock.textContent = fmt.format(new Date()); };
-    renderClock();
-    if (!/jsdom/i.test(navigator.userAgent)) window.setInterval(renderClock, 1000);
-  }
-
   const form = document.getElementById('account-form');
 
   // Enable accessible password visibility toggle once JavaScript loads.
@@ -128,7 +104,7 @@
         return;
       }
 
-      if (result.redirect !== '/') throw new Error('Your login succeeded. Open the dashboard to continue.');
+      if (!['/', '/admin'].includes(result.redirect)) throw new Error('Your login succeeded. Open the dashboard to continue.');
       status.textContent = 'Logged in. Opening your dashboard…';
       window.location.assign(result.redirect);
     } catch (error) {

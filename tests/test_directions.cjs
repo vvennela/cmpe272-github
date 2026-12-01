@@ -316,50 +316,6 @@ test('a late ETA for a previous GPS fix cannot overwrite a newer arrival', async
   assert.equal($('shuttle-tracking').querySelector('.tracking-eta time').dateTime, '2026-11-30T16:08:00Z');
 });
 
-test('welcome split-flap board, schematic nodes, and ticker reflect live network state', async t => {
-  const { $, w } = await setup(t);
-  assert.equal($('hero-hub-stat').textContent, '2');
-  assert.equal($('hero-route-stat').textContent, '1');
-  assert.equal($('flap-board').dataset.current, 'SUNNYVALE');
-  assert.match($('ticker-primary').textContent, /SUNNYVALE/);
-  assert.match($('ticker-primary').textContent, /BERRYESSA/);
-
-  const berryessaNode = w.document.querySelector('.svg-station[data-station*="Berryessa"]');
-  assert.ok(berryessaNode);
-  berryessaNode.dispatchEvent(new w.Event('click', { bubbles: true }));
-  assert.equal($('flap-board').dataset.current, 'BERRYESSA');
-  assert.match($('diagram-readout').textContent, /Berryessa/);
-});
-
-test('scroll progress rail and desktop schematic parallax respond to scroll safely', async t => {
-  const { $, w } = await setup(t);
-  Object.defineProperty(w, 'innerWidth', { value: 1440, configurable: true });
-  Object.defineProperty(w, 'innerHeight', { value: 900, configurable: true });
-  Object.defineProperty(w.document.documentElement, 'scrollHeight', { value: 2900, configurable: true });
-  Object.defineProperty(w, 'scrollY', { value: 400, configurable: true });
-
-  w.dispatchEvent(new w.Event('scroll'));
-  assert.equal($('scroll-progress').style.width, '20%');
-  assert.equal($('hero-schematic').style.transform, 'translate3d(0, 16.0px, 0)');
-
-  Object.defineProperty(w, 'scrollY', { value: 0, configurable: true });
-  w.dispatchEvent(new w.Event('scroll'));
-  assert.equal($('scroll-progress').style.width, '0%');
-  assert.equal($('hero-schematic').style.transform, '');
-});
-
-test('split-flap board normalizes long slash-separated station names without mid-word truncation', async t => {
-  const longHub = { ...other, name: 'Berryessa / North San José' };
-  const orig = other.name;
-  other.name = longHub.name;
-  t.after(() => { other.name = orig; });
-  const { $, w } = await setup(t);
-  const berryessaNode = w.document.querySelector('.svg-station[data-station*="Berryessa"]');
-  berryessaNode.dispatchEvent(new w.Event('click', { bubbles: true }));
-  assert.equal($('flap-board').dataset.current, 'BERRYESSA');
-});
-
-
 test('unauthenticated visitors do not fetch shuttle coordinates and see login prompt', async (t) => {
   const { $, calls, maps } = await setup(t, null, true, false);
   assert.equal(calls.filter(c => c.url.endsWith('/shuttles')).length, 0);
@@ -367,12 +323,22 @@ test('unauthenticated visitors do not fetch shuttle coordinates and see login pr
   assert.match($('shuttle-tracking').textContent, /Log in to view live shuttle position/i);
 });
 
-test('workbench command trigger opens address lookup and preserves tracked bus schematic', async t => {
+test('dashboard keeps the commute navigation and omits the animated welcome graphics', async t => {
   const { $, w } = await setup(t);
-  assert.equal(w.document.querySelector('.coordinate-details').open, false);
-  $('workbench-command-trigger').click();
-  assert.equal(w.document.querySelector('.coordinate-details').open, true);
-  assert.equal(w.document.activeElement, $('nearest-address'));
-  assert.match($('hero-schematic').textContent, /BUS 104/);
+  assert.equal($('page-title').textContent, 'Your commute');
+  assert.equal($('flap-board'), null);
+  assert.equal($('hero-schematic'), null);
+  assert.equal(w.document.querySelector('.corridor-ticker'), null);
+  assert.deepEqual(
+    [...w.document.querySelectorAll('.commute-links a')].map(link => link.hash),
+    ['#workspace', '#nearby-panel', '#directions-heading', '#commute-panel'],
+  );
 });
 
+test('the hub keyboard shortcut still opens the address lookup', async t => {
+  const { $, w } = await setup(t);
+  assert.equal(w.document.querySelector('.coordinate-details').open, false);
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown', {key:'k', ctrlKey:true, cancelable:true}));
+  assert.equal(w.document.querySelector('.coordinate-details').open, true);
+  assert.equal(w.document.activeElement, $('nearest-address'));
+});

@@ -43,6 +43,14 @@
 
   // Decode and draw a route polyline onto the shared dashboard map if still current.
   async function drawDirections(route, version) {
+    if (ctx.demoMap && Array.isArray(route.demoPath)) {
+      directions.path = route.demoPath;
+      ctx.renderMap();
+      $('directions-map-status').textContent = 'Sample connection shown on the network diagram.';
+      $('show-route').hidden = false;
+      $('show-route').disabled = false;
+      return;
+    }
     const encoded = route.polyline?.encodedPolyline;
     if (!encoded) {
       $('directions-map-status').textContent = 'No map path was returned. Your travel instructions are still available.';
@@ -94,7 +102,7 @@
     const modeLabel = { WALK: 'Walking', BICYCLE: 'Cycling', TRANSIT: 'Transit', DRIVE: 'Driving' }[mode];
     results.append(heading, text('p', `${durationLabel} · ${distanceLabel} · ${modeLabel}`, 'directions-summary'));
 
-    const attribution = text('p', 'Google Maps', 'google-attribution');
+    const attribution = text('p', ctx.demoMap ? 'Class demo sample' : 'Google Maps', 'google-attribution');
     attribution.setAttribute('translate', 'no');
     results.append(attribution);
 
@@ -108,7 +116,7 @@
     link.href = `https://www.google.com/maps/dir/?${params}`;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    results.append(link);
+    if (!ctx.demoMap) results.append(link);
 
     for (const warning of route.warnings || []) {
       results.append(text('p', warning, 'directions-warning'));

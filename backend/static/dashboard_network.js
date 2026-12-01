@@ -249,9 +249,10 @@
     tracking.pollPending = true;
     try {
       await Promise.all([readPositions(), refreshArrivalAlert()]);
-      ctx.updateShuttleMarkers();
+      if (ctx.demoMap) ctx.renderMap();
+      else ctx.updateShuttleMarkers();
       updateTrackingRows();
-      ctx.updateHeroLiveStat?.();
+
     } finally {
       tracking.pollPending = false;
     }
@@ -277,7 +278,7 @@
     renderSchedule();
     renderTracking();
     const selectedHub = state.hubs.find((hub) => hub.id === id);
-    ctx.setFlapText?.(selectedHub ? selectedHub.name : 'BAY AREA SHUTTLE');
+
     ctx.updateDirectionsHub(selectedHub);
     ctx.updateNearbyHub(selectedHub);
     ctx.renderMap();
@@ -305,7 +306,7 @@
       nearby.cache.clear();
       selectHub(state.selected, false);
       ctx.fitMap();
-      ctx.updateWelcomeStage?.();
+
       $('updated').textContent = `Loaded ${new Intl.DateTimeFormat('en-US', {
         hour: 'numeric',
         minute: '2-digit',

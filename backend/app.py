@@ -78,6 +78,10 @@ def create_app(config=None):
             return render_template("splash.html")
         return render_template("dashboard.html")
 
+    @app.get("/find-a-hub")
+    def hub_finder():
+        return render_template("hub_finder.html")
+
     # Prevent intermediaries and browsers from caching personalized HTML responses.
     @app.after_request
     def private_html(response):

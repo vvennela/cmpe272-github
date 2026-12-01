@@ -4,6 +4,16 @@ Shuttle coordination for companies to optimize shuttle routes with consideration
 
 **Project Title/Name** - **ShuttleScope 🔭**
 
+## Run the local class demo
+
+Start Docker Desktop and run this command from the repository root.
+
+```sh
+docker compose -f docker-compose.demo.yml up --build -d
+```
+
+Open [ShuttleScope Demo](http://localhost:5273/). The demo runs on localhost with its own accounts, sample Maps data, and simulated GPS. See the [class demo runbook](CLASS_DEMO.md) for the sign-ins, presentation walkthrough, and optional live Google Maps setup.
+
 **Abstract (300-500 words)**
 
 Many large enterprises in the Bay Area offer a complimentary shuttle for their employees to and from their regional offices. For employers, this complimentary shuttle can help increase employee retention while cutting real estate costs as they no longer need as many parking spots. For employees, using the shuttle service can reduce the stress of commuting, which often means a higher morale.
