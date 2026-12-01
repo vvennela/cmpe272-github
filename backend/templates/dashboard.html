@@ -2,11 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="description" content="Find your pickup hub and explore the ShuttleScope shuttle network.">
   <title>ShuttleScope · Commuter dashboard</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
-  <script defer src="{{ url_for('static', filename='vendor/leaflet.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </head>
 <body>
@@ -40,18 +39,18 @@
       <div class="hub-footnote"><span class="tiny-route" aria-hidden="true">●<br>│<br>○</span><p>One network.<br><strong>A simpler connection.</strong></p></div>
     </aside>
     <section class="map-panel panel" aria-labelledby="map-heading">
-      <div class="map-heading"><div><p class="eyebrow">THE BIG PICTURE</p><h2 id="map-heading">Your shuttle network</h2></div><button type="button" id="fit-map" disabled class="button secondary compact">View all</button></div>
-      <div id="map" aria-label="Interactive map of pickup hubs, shuttle stops, and stored shuttle positions" role="region"></div>
+      <div class="map-heading"><div><p class="eyebrow">THE BIG PICTURE</p><h2 id="map-heading" tabindex="-1">Your shuttle network</h2></div><div class="map-actions"><button type="button" id="retry-map" class="button secondary compact" hidden disabled>Retry map</button><button type="button" id="fit-map" disabled class="button secondary compact">View all</button></div></div>
+      <div id="map" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="Interactive Google map of pickup hubs, shuttle stops, stored shuttle positions and directions" role="region"><p class="map-placeholder">Loading map…</p></div>
       <p id="map-status" class="map-status" role="status"></p>
-      <div class="map-legend"><span><i class="legend-dot hub-dot"></i>Pickup hub</span><span><i class="legend-dot stop-dot"></i>Route stop</span><span><i class="legend-dot shuttle-dot"></i>Shuttle</span></div>
-      <p class="map-disclaimer">Lines connect scheduled stops; they do not show driving directions. Shuttle positions are last reported.</p>
+      <div class="map-legend"><span><i class="legend-dot hub-dot"></i>Pickup hub</span><span><i class="legend-dot stop-dot"></i>Route stop</span><span><i class="legend-dot shuttle-dot"></i>Shuttle</span><span><i class="legend-route"></i>Directions</span></div>
+      <p class="map-disclaimer">Dashed lines connect scheduled stops. Solid lines show your requested directions. Shuttle positions are last reported.</p>
     </section>
     <section class="schedule-panel panel" aria-labelledby="schedule-heading">
       <div class="schedule-header"><div><p class="eyebrow">YOUR CONNECTION</p><h2 id="schedule-heading">Shuttle schedule</h2></div><span class="tag">Pacific time</span></div>
       <div id="schedule"><p class="empty">Choose a pickup hub to see its schedule.</p></div>
     </section>
   </section>
-  <section class="directions-panel panel" aria-labelledby="directions-heading" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}">
+  <section class="directions-panel panel" aria-labelledby="directions-heading">
     <div class="directions-form-area">
       <p class="eyebrow">GET TO YOUR PICKUP</p>
       <h2 id="directions-heading">Directions to your hub</h2>
@@ -74,8 +73,72 @@
     </div>
     <div class="directions-output">
       <div id="directions-results"><p class="empty">Enter a starting address to see travel time, distance, and directions to the selected hub.</p></div>
-      <div id="directions-map" class="directions-map" role="region" aria-label="Google map of directions to the selected pickup hub" hidden></div>
+      <button id="show-route" type="button" class="button secondary compact" hidden disabled>View route on map</button>
       <p id="directions-map-status" class="directions-help" role="status"></p>
+    </div>
+  </section>
+  <section id="commute-panel" class="panel commute-panel" aria-labelledby="commute-heading" data-authenticated="{{ 'true' if current_user else 'false' }}">
+    <div class="commute-header">
+      <div>
+        <p class="eyebrow">DOOR TO DESK</p>
+        <h2 id="commute-heading">Employee profile &amp; multimodal commute planner</h2>
+      </div>
+      <p id="commute-company-destination" class="muted">Company destination loads automatically after sign-in.</p>
+    </div>
+    <p id="commute-guest-note" class="muted">Log in or create an account to save your home address, view your assigned shuttle, and compare multimodal commutes to your workplace.</p>
+    <div id="commute-authenticated" hidden>
+      <div class="commute-grid">
+        <div class="commute-profile-area">
+          <h3>Your saved home &amp; assignment</h3>
+          <form id="home-address-form" class="admin-form" novalidate>
+            <label for="home-address-input">Home address</label>
+            <input id="home-address-input" type="text" maxlength="500" placeholder="e.g. 1600 Hillcrest Ave, Antioch, CA">
+            <div class="coordinate-fields">
+              <div><label for="home-lat-input">Home latitude (optional)</label><input id="home-lat-input" type="text" inputmode="decimal"></div>
+              <div><label for="home-lng-input">Home longitude (optional)</label><input id="home-lng-input" type="text" inputmode="decimal"></div>
+            </div>
+            <p id="home-address-status" class="directions-help" role="status"></p>
+            <button id="save-home-address" type="submit" class="button secondary">Save home address</button>
+          </form>
+          <div id="employee-assignment" class="route-notes"></div>
+          <div id="employee-nearby-hubs" class="admin-list"></div>
+        </div>
+        <div class="commute-planner-area">
+          <h3>Plan your multimodal commute</h3>
+          <form id="commute-plan-form" class="admin-form" novalidate>
+            <div class="coordinate-fields">
+              <div>
+                <label for="commute-time-mode">Schedule constraint</label>
+                <select id="commute-time-mode">
+                  <option value="arrive_by">Arrive by</option>
+                  <option value="depart_at">Depart at</option>
+                </select>
+              </div>
+              <div>
+                <label for="commute-target-time">Target time</label>
+                <input id="commute-target-time" type="time" value="09:00">
+              </div>
+            </div>
+            <label for="commute-preference">Rank options by</label>
+            <select id="commute-preference">
+              <option value="fastest">Fastest commute</option>
+              <option value="fewest_transfers">Fewest transfers</option>
+              <option value="least_walking">Least walking</option>
+            </select>
+            <fieldset class="travel-modes">
+              <legend>Included transportation modes</legend>
+              <label><input type="checkbox" name="commuteMode" value="WALK" checked> Walk</label>
+              <label><input type="checkbox" name="commuteMode" value="BUS" checked> Bus</label>
+              <label><input type="checkbox" name="commuteMode" value="BART" checked> BART</label>
+              <label><input type="checkbox" name="commuteMode" value="SHUTTLE" checked> Company shuttle</label>
+              <label><input type="checkbox" name="commuteMode" value="DRIVE"> Drive</label>
+            </fieldset>
+            <p id="commute-plan-status" class="directions-help" role="status"></p>
+            <button id="plan-commute-btn" type="submit" class="button primary">Plan my commute</button>
+          </form>
+          <div id="commute-results" class="admin-list"><p class="empty">Choose your preferences and click Plan my commute.</p></div>
+        </div>
+      </div>
     </div>
   </section>
   <footer><span>ShuttleScope <span aria-hidden="true">/</span> CMPE 272</span><span>Schedules and positions reflect stored network data.</span></footer>

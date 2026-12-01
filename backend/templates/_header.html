@@ -1,6 +1,9 @@
 <header class="topbar">
   <a class="brand" href="{{ url_for('dashboard') }}" aria-label="ShuttleScope home"><img src="../static/assets/logo-icon.svg" class="brand-icon" aria-hidden="true"></span>ShuttleScope<span class="brand-dot">.</span></a>
   <a class="nav-current nav-link" href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>Your commute</a>
+  {% if current_user and current_user.role == 'ADMIN' %}
+  <a class="nav-current nav-link" href="{{ url_for('admin.admin_portal') }}" {% if request.endpoint == 'admin.admin_portal' %}aria-current="page"{% endif %}>Admin portal</a>
+  {% endif %}
   <div class="account-nav">
     {% if current_user %}
     {% if current_user.role == 'ADMIN' %}

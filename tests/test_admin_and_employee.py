@@ -1,0 +1,171 @@
+import re
+import unittest
+from unittest.mock import patch
+
+from backend.app import create_app
+from backend.database import db
+from backend.models import User
+
+
+class AdminAndEmployeeApiTest(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app({
+            "TESTING": True,
+            "SECRET_KEY": "admin-emp-test-secret",
+            "SQLALCHEMY_DATABASE_URI": "sqlite://",
+            "RATELIMIT_ENABLED": False,
+            "GOOGLE_MAPS_BROWSER_API_KEY": "",
+        })
+        self.client = self.app.test_client()
+        with self.app.app_context():
+            db.create_all()
+            admin = User(name="Ada Admin", address="1 HQ", email="admin@example.com", role="ADMIN")
+            admin.set_password("Admin long passphrase!")
+            driver = User(name="Dan Driver", address="2 Yard", email="driver@example.com", role="DRIVER")
+            driver.set_password("Driver long passphrase!")
+            emp = User(name="Eva Employee", address="3 Home St", email="eva@example.com", role="EMPLOYEE")
+            emp.set_password("Employee long passphrase!")
+            db.session.add_all([admin, driver, emp])
+            db.session.commit()
+            self.admin_id, self.driver_id, self.emp_id = admin.id, driver.id, emp.id
+        self.addCleanup(self.cleanup)
+
+    def cleanup(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.engine.dispose()
+
+    def login_as(self, email, password):
+        with self.client.session_transaction() as sess:
+            sess.clear()
+        page = self.client.get("/login")
+        csrf = re.search(rb'name="csrf_token" value="([^"]+)"', page.data).group(1).decode()
+        resp = self.client.post("/login", data={"csrf_token": csrf, "email": email, "password": password})
+        self.assertEqual(resp.status_code, 303)
+        with self.client.session_transaction() as sess:
+            return sess["csrf_token"]
+
+    def test_rbac_blocks_non_admins_from_admin_portal_and_apis(self):
+        self.assertEqual(self.client.get("/admin").status_code, 302)
+        self.assertEqual(self.client.get("/api/admin/monitoring").status_code, 401)
+        self.login_as("eva@example.com", "Employee long passphrase!")
+        self.assertEqual(self.client.get("/admin").status_code, 403)
+        self.assertEqual(self.client.get("/api/admin/monitoring").status_code, 403)
+
+    def test_admin_workflow_company_fleet_routes_monitoring_and_employee(self):
+        csrf = self.login_as("admin@example.com", "Admin long passphrase!")
+        headers = {"X-CSRF-Token": csrf}
+
+        # Configure singleton company.
+        comp = self.client.put("/api/admin/company", json={"name": "ShuttleScope HQ", "address": "100 Main St, SF", "latitude": 37.79, "longitude": -122.39}, headers=headers)
+        self.assertEqual(comp.status_code, 200)
+        self.assertEqual(comp.json["company"]["id"], 1)
+
+        # Create pickup hubs and shuttle.
+        hub1 = self.client.post("/api/admin/locations", json={"type": "BART", "name": "Embarcadero Hub", "address": "1 Market St", "latitude": 37.7929, "longitude": -122.3970}, headers=headers).json["location"]
+        hub2 = self.client.post("/api/admin/locations", json={"type": "COMPANY", "name": "HQ Stop", "address": "100 Main St", "latitude": 37.7900, "longitude": -122.3900}, headers=headers).json["location"]
+        shuttle = self.client.post("/api/admin/shuttles", json={"name": "Express-1", "capacity": 12, "latitude": 37.791, "longitude": -122.395}, headers=headers).json["shuttle"]
+
+        # Reject non-DRIVER user as driver.
+        bad_route = self.client.post("/api/admin/routes", json={
+            "name": "Invalid Driver Route", "shuttleId": shuttle["id"], "driverUserId": self.emp_id,
+            "pickupLocationId": hub1["id"], "destinationLocationId": hub2["id"],
+            "departureTime": "08:00", "arrivalTime": "08:20", "routeType": "SHUTTLE",
+        }, headers=headers)
+        self.assertEqual(bad_route.status_code, 400)
+
+        # Create valid route with DRIVER user and intermediate stop.
+        route = self.client.post("/api/admin/routes", json={
+            "name": "Morning Express", "shuttleId": shuttle["id"], "driverUserId": self.driver_id,
+            "pickupLocationId": hub1["id"], "destinationLocationId": hub2["id"],
+            "departureTime": "08:00", "arrivalTime": "08:20", "routeType": "SHUTTLE",
+            "stops": [{"pickupLocationId": hub2["id"], "arrivalTime": "08:20"}],
+        }, headers=headers)
+        self.assertEqual(route.status_code, 201)
+        route_id = route.json["route"]["id"]
+
+        # Assign employee to hub and route.
+        emp_patch = self.client.patch(f"/api/admin/employees/{self.emp_id}", json={"pickupLocationId": hub1["id"], "shuttleRouteId": route_id}, headers=headers)
+        self.assertEqual(emp_patch.status_code, 200)
+        self.assertEqual(emp_patch.json["employee"]["shuttleRouteId"], route_id)
+
+        # Monitoring reflects capacity minus assigned riders.
+        mon = self.client.get("/api/admin/monitoring").json
+        self.assertEqual(mon["routes"][0]["assignedRiders"], 1)
+        self.assertEqual(mon["routes"][0]["availableSeats"], 11)
+
+        # Assigned driver can update shuttle position & timestamp.
+        driver_csrf = self.login_as("driver@example.com", "Driver long passphrase!")
+        pos = self.client.post(f"/api/admin/shuttles/{shuttle['id']}/position", json={"latitude": 37.792, "longitude": -122.396}, headers={"X-CSRF-Token": driver_csrf})
+        self.assertEqual(pos.status_code, 200)
+        self.assertIsNotNone(pos.json["shuttle"]["lastUpdatedAt"])
+
+        # Employee can update home address and retrieve nearby hubs + assignment.
+        emp_csrf = self.login_as("eva@example.com", "Employee long passphrase!")
+        prof = self.client.put("/api/employee/home-address", json={"address": "500 Spear St, SF", "latitude": 37.788, "longitude": -122.391}, headers={"X-CSRF-Token": emp_csrf})
+        self.assertEqual(prof.status_code, 200)
+        self.assertEqual(prof.json["company"]["name"], "ShuttleScope HQ")
+        self.assertEqual(prof.json["assignedRoute"]["availableSeats"], 11)
+        self.assertEqual(prof.json["nearbyHubs"][0]["id"], hub1["id"])
+
+    def test_pickup_location_coordinate_validation_and_map_picker_markup(self):
+        csrf = self.login_as("admin@example.com", "Admin long passphrase!")
+        headers = {"X-CSRF-Token": csrf}
+
+        # Admin page renders the Google picker and keeps manual coordinate entry.
+        admin_page = self.client.get("/admin")
+        self.assertEqual(admin_page.status_code, 200)
+        self.assertNotIn(b"leaflet", admin_page.data.lower())
+        self.assertIn(b"data-browser-key=", admin_page.data)
+        self.assertIn(b'id="location-picker-map"', admin_page.data)
+        self.assertIn(b"Click the map to select the pickup location.", admin_page.data)
+
+        # Without GOOGLE_MAPS_API_KEY, missing coordinates do not call Google geocoding.
+        self.app.config["GOOGLE_MAPS_API_KEY"] = ""
+        with patch("backend.services.google_maps.geocode_address") as mock_geo:
+            missing = self.client.post("/api/admin/locations", json={
+                "type": "BUS_STOP", "name": "No Coords Hub", "address": "123 Main St",
+                "latitude": None, "longitude": None,
+            }, headers=headers)
+            self.assertEqual(missing.status_code, 400)
+            self.assertIn("Click the map", missing.json["error"])
+            mock_geo.assert_not_called()
+
+        # Invalid coordinates are rejected clearly.
+        for bad_lat, bad_lng in ((91, -122), (-91, -122), (37, 181), (37, -181), ("abc", -122), (37, None)):
+            bad = self.client.post("/api/admin/locations", json={
+                "type": "BUS_STOP", "name": "Bad Hub", "address": "123 Main St",
+                "latitude": bad_lat, "longitude": bad_lng,
+            }, headers=headers)
+            self.assertEqual(bad.status_code, 400)
+
+        # Valid coordinates work without Google API key and appear in both admin list and public map network.
+        created = self.client.post("/api/admin/locations", json={
+            "type": "BART",
+            "name": "Sunnyvale Picker Hub",
+            "address": "121 W Evelyn Ave",
+            "latitude": 37.3781,
+            "longitude": -122.0307,
+            "parkingNotes": "Garage B",
+            "bikeParkingNotes": "Bike lockers near entrance",
+        }, headers=headers)
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json["location"]["parkingNotes"], "Garage B")
+        self.assertEqual(created.json["location"]["bikeParkingNotes"], "Bike lockers near entrance")
+
+        admin_list = self.client.get("/api/admin/locations").json["locations"]
+        self.assertTrue(any(loc["name"] == "Sunnyvale Picker Hub" for loc in admin_list))
+        map_network = self.client.get("/api/map/network").json["hubs"]
+        self.assertTrue(any(hub["name"] == "Sunnyvale Picker Hub" for hub in map_network))
+
+        # When GOOGLE_MAPS_API_KEY is configured and coords are omitted, geocoding works cleanly.
+        self.app.config["GOOGLE_MAPS_API_KEY"] = "configured-key"
+        with patch("backend.services.google_maps.geocode_address", return_value={"lat": 37.7929, "lng": -122.397}) as mock_geo:
+            geocoded = self.client.post("/api/admin/locations", json={
+                "type": "COMPANY",
+                "name": "Geocoded Campus",
+                "address": "1 Market St, San Francisco",
+            }, headers=headers)
+            self.assertEqual(geocoded.status_code, 201)
+            self.assertAlmostEqual(geocoded.json["location"]["latitude"], 37.7929, places=4)
+            mock_geo.assert_called_once()

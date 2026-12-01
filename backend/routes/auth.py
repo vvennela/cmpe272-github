@@ -1,4 +1,5 @@
-"""Employee signup, login and logout using signed Flask sessions."""
+"""Employee signup, login, logout, and role-based access decorators."""
+from functools import wraps
 import hmac
 import secrets
 
@@ -13,7 +14,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from backend.database import db
-from backend.models import User
+from backend.models import Employee, User
 
 
 auth = Blueprint("auth", __name__)
@@ -31,7 +32,65 @@ def csrf_token():
 
 
 def wants_json():
-    return request.accept_mimetypes.best == "application/json"
+    return request.accept_mimetypes.best == "application/json" or request.path.startswith("/api/")
+
+
+def verify_csrf():
+    """Validate CSRF token from form field, JSON payload, or X-CSRF-Token header."""
+    if not current_app.secret_key:
+        return False
+    expected = session.get("csrf_token", "")
+    supplied = (
+        request.headers.get("X-CSRF-Token")
+        or request.form.get("csrf_token")
+        or ""
+    )
+    if not supplied and request.is_json:
+        body = request.get_json(silent=True)
+        if isinstance(body, dict) and isinstance(body.get("csrf_token"), str):
+            supplied = body["csrf_token"]
+    return bool(expected) and hmac.compare_digest(supplied.encode(), expected.encode())
+
+
+def login_required(view):
+    """Require an active authenticated user session."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user is None:
+            if wants_json():
+                return jsonify(error="Authentication required."), 401
+            return redirect(url_for("auth.login"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def roles_required(*roles):
+    """Require an active authenticated user holding one of the allowed roles."""
+    allowed = set(roles)
+
+    def decorator(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if g.user is None:
+                if wants_json():
+                    return jsonify(error="Authentication required."), 401
+                return redirect(url_for("auth.login"))
+            if g.user.role not in allowed:
+                if wants_json():
+                    return jsonify(error="You do not have permission to access this resource."), 403
+                return render_template(
+                    "account.html",
+                    mode="login",
+                    errors={},
+                    values={},
+                    message="You do not have permission to access that page.",
+                ), 403
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    return decorator
 
 
 def account_page(mode, errors=None, message=None, status=200):
@@ -63,7 +122,8 @@ def load_user():
         try:
             if type(user_id) is int:
                 g.user = db.session.get(User, user_id)
-            if g.user is None:
+            if g.user is None or not g.user.is_active:
+                g.user = None
                 session.clear()
         except SQLAlchemyError:
             db.session.rollback()
@@ -148,6 +208,8 @@ def signup():
     user.set_password(password)
     db.session.add(user)
     try:
+        db.session.flush()
+        db.session.add(Employee(user_id=user.id))
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
@@ -187,6 +249,8 @@ def login():
         valid = False
     if not valid:
         return account_page("login", message="Email or password is incorrect.", status=401)
+    if not user.is_active:
+        return account_page("login", message="This account is deactivated. Contact an administrator.", status=403)
     return signed_in(user)
 
 

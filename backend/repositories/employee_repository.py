@@ -1,0 +1,60 @@
+from sqlalchemy import or_
+from sqlalchemy.orm import joinedload
+
+from backend.database import db
+from backend.models.Employee import Employee
+from backend.models.Route import ShuttleRoute
+from backend.models.User import User
+from backend.models.relationships import employee_load_options
+
+
+def list_employees(*, search=None, include_inactive=True):
+    """Return EMPLOYEE users with eager-loaded hub and route assignments."""
+    stmt = (
+        db.select(User)
+        .options(
+            joinedload(User.employee).joinedload(Employee.pickup_location),
+            joinedload(User.employee).joinedload(Employee.shuttle_route).joinedload(ShuttleRoute.shuttle),
+            joinedload(User.employee).joinedload(Employee.shuttle_route).joinedload(ShuttleRoute.driver),
+        )
+        .where(User.role == "EMPLOYEE")
+    )
+    if not include_inactive:
+        stmt = stmt.where(User.is_active.is_(True))
+    if search:
+        term = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                User.name.ilike(term),
+                User.email.ilike(term),
+                User.address.ilike(term),
+            )
+        )
+    return db.session.execute(stmt.order_by(User.name, User.id)).unique().scalars().all()
+
+
+def get_employee_by_user_id(user_id):
+    """Fetch an Employee assignment record with user, hub, and route eager-loaded."""
+    stmt = (
+        db.select(Employee)
+        .options(*employee_load_options())
+        .where(Employee.user_id == user_id)
+    )
+    return db.session.execute(stmt).unique().scalar_one_or_none()
+
+
+def get_or_create_employee(user_id):
+    employee = get_employee_by_user_id(user_id)
+    if employee is None:
+        employee = Employee(user_id=user_id)
+        db.session.add(employee)
+        db.session.flush()
+    return employee
+
+
+def assign_employee(user_id, *, pickup_location_id=None, shuttle_route_id=None):
+    employee = get_or_create_employee(user_id)
+    employee.pickup_location_id = pickup_location_id
+    employee.shuttle_route_id = shuttle_route_id
+    db.session.flush()
+    return employee
