@@ -1,3 +1,4 @@
+from datetime import datetime
 from math import asin, cos, radians, sin, sqrt
 
 from flask import Blueprint, current_app, request
@@ -38,7 +39,7 @@ def network():
         }
         for row in rows("""
             SELECT id, type, name, address, latitude, longitude, parking_notes, bike_parking_notes
-            FROM pickup_locations ORDER BY name, id
+            FROM pickup_locations WHERE is_active AND type <> 'COMPANY' ORDER BY name, id
         """)
     ]
     routes = {}
@@ -50,6 +51,8 @@ def network():
         FROM shuttle_routes r
         JOIN shuttles s ON s.id = r.shuttle_id
         LEFT JOIN route_stops t ON t.shuttle_route_id = r.id
+        JOIN pickup_locations h ON h.id = r.pickup_location_id
+        WHERE r.is_active AND s.is_active AND h.is_active AND h.type <> 'COMPANY'
         ORDER BY r.departure_time, r.id, t.stop_order
     """):
         route_id = str(row["id"])
@@ -96,7 +99,7 @@ def coordinates(value):
 
 
 def hub_position(hub_id):
-    hub = rows("SELECT latitude, longitude FROM pickup_locations WHERE id = :id", id=hub_id).first()
+    hub = rows("SELECT latitude, longitude FROM pickup_locations WHERE is_active AND type <> 'COMPANY' AND id = :id", id=hub_id).first()
     if hub is None:
         raise NotFound("Pickup hub not found.")
     return point(hub)
@@ -121,10 +124,10 @@ def nearest_hub():
             raise UnprocessableEntity("No location was found for that street address.")
     else:
         origin = coordinates(body)
-    hubs = rows("SELECT id, name, address, latitude, longitude FROM pickup_locations ORDER BY id")
+    hubs = rows("SELECT id, name, address, latitude, longitude FROM pickup_locations WHERE is_active AND type <> 'COMPANY' ORDER BY id")
     nearest = min(hubs, key=lambda hub: distance_km(origin, point(hub)), default=None)
     if nearest is None:
-        raise NotFound("No pickup hubs are configured.")
+        raise NotFound("No active pickup hubs are configured.")
     position = point(nearest)
     return {"hub": {"id": str(nearest["id"]), "name": nearest["name"], "address": nearest["address"],
                     "position": position}, "distanceKm": distance_km(origin, position),
@@ -145,9 +148,17 @@ def pickup_directions(hub_id):
             raise BadRequest("Enter an origin address or coordinates.")
     else:
         origin = coordinates(origin)
+    departure = body.get("departureTime")
+    if departure is not None:
+        try:
+            departure = datetime.fromisoformat(departure)
+        except (ValueError, TypeError):
+            raise BadRequest("Enter a transit departure time with its time zone.") from None
+        if mode != "TRANSIT" or departure.tzinfo is None:
+            raise BadRequest("departureTime requires transit mode and a time zone.")
     destination = hub_position(hub_id)
     db.session.remove()
-    return {"routes": google_maps.compute_routes(origin, destination, mode, steps=True)}
+    return {"routes": google_maps.compute_routes(origin, destination, mode, steps=True, departure_time=departure)}
 
 
 @maps_api.get("/hubs/<int:hub_id>/nearby")

@@ -20,9 +20,9 @@
     $('network-status').textContent = message;
     $('network-status').classList.toggle('error', error);
   }
-  async function request(path, options = {}) {
+  async function request(path, options = {}, timeoutMs = 12000) {
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 12000);
+    const timer = setTimeout(() => timeout.abort(), timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout.signal]) : timeout.signal;
     try {
       const response = await fetch(path, { ...options, signal, cache: 'no-store' });
@@ -337,8 +337,15 @@
       if (version !== state.nearestVersion) return;
       if (!state.loaded) await loadNetwork();
       if (!state.hubs.some((hub) => hub.id === result.hub.id)) throw new Error('The network has changed. Refresh the network and try again.');
-      selectHub(result.hub.id);
+      if (version !== state.nearestVersion) return;
       const resolvedOrigin = result.origin || position;
+      const label = resolvedOrigin.formattedAddress || position.address || `${resolvedOrigin.lat}, ${resolvedOrigin.lng}`;
+      directions.resolvedOrigin = {label, lat: resolvedOrigin.lat, lng: resolvedOrigin.lng};
+      $('directions-origin').value = label;
+      $('directions-origin').setAttribute('aria-invalid', 'false');
+      $('directions-error').textContent = '';
+      clearDirections('Starting point updated. Choose a travel mode.', false);
+      selectHub(result.hub.id);
       const originLabel = resolvedOrigin.formattedAddress ? `Address: ${resolvedOrigin.formattedAddress}. ` : '';
       $('location-status').textContent = `${originLabel}${result.hub.name} is ${number.format(result.distanceKm)} km away in a straight line.`;
       mapState.origin = resolvedOrigin;
@@ -414,7 +421,7 @@
     findNearest({ address }, version);
   });
   // Directions belong to the selected hub and input values, never to a stale response.
-  const directions = { hub: null, signature: '', version: 0, controller: null, pending: false, path: null };
+  const directions = { resolvedOrigin: null, hub: null, signature: '', version: 0, controller: null, pending: false, path: null };
   function directionsMessage(message, error = false) {
     $('directions-status').textContent = message;
     $('directions-status').classList.toggle('error', error);
@@ -467,6 +474,14 @@
       if (version === directions.version) $('directions-map-status').textContent = error.message;
     }
   }
+  const stopClock = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles', timeZoneName: 'short',
+  });
+  function transitStop(stop, stamp) {
+    const at = Date.parse(stamp);
+    if (!stop?.name) return '';
+    return Number.isFinite(at) ? `${stop.name} at ${stopClock.format(at)}` : stop.name;
+  }
   function renderDirections(route, hub, origin, mode) {
     const results = $('directions-results');
     results.replaceChildren();
@@ -493,8 +508,8 @@
       let instruction = step.navigationInstruction?.instructions;
       if (transit) {
         const line = transit.transitLine?.nameShort || transit.transitLine?.name || 'transit';
-        const from = transit.stopDetails?.departureStop?.name;
-        const to = transit.stopDetails?.arrivalStop?.name;
+        const from = transitStop(transit.stopDetails?.departureStop, transit.stopDetails?.departureTime);
+        const to = transitStop(transit.stopDetails?.arrivalStop, transit.stopDetails?.arrivalTime);
         instruction = `Take ${line}${transit.headsign ? ` toward ${transit.headsign}` : ''}${from ? ` from ${from}` : ''}${to ? ` to ${to}` : ''}.`;
       }
       if (instruction) list.append(text('li', instruction));
@@ -517,13 +532,17 @@
     const version = directions.version;
     const hub = directions.hub;
     const mode = document.querySelector('input[name="travelMode"]:checked').value;
+    const resolved = directions.resolvedOrigin;
+    const body = {origin: resolved?.label === origin ? {lat: resolved.lat, lng: resolved.lng} : origin, travelMode: mode};
+    const departure = $('transit-departure').value;
+    if (mode === 'TRANSIT' && departure) body.departureTime = new Date(departure).toISOString();
     directions.controller = new AbortController();
     directions.pending = true;
     $('get-directions').disabled = true;
     $('directions-form').setAttribute('aria-busy', 'true');
     $('directions-results').replaceChildren(text('p', 'Finding your route…', 'empty'));
     try {
-      const data = await request(`/api/map/hubs/${encodeURIComponent(hub.id)}/directions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ origin, travelMode: mode }), signal: directions.controller.signal });
+      const data = await request(`/api/map/hubs/${encodeURIComponent(hub.id)}/directions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: directions.controller.signal });
       if (version !== directions.version) return;
       if (!Array.isArray(data.routes)) throw new Error('Directions could not be read. Try again.');
       if (!data.routes.length) {
@@ -553,7 +572,11 @@
     $('directions-error').textContent = '';
     clearDirections('Starting address changed. Get directions to update your trip.');
   });
-  document.querySelectorAll('input[name="travelMode"]').forEach((input) => input.addEventListener('change', () => clearDirections('Travel mode changed. Get directions to update your trip.')));
+  document.querySelectorAll('input[name="travelMode"]').forEach((input) => input.addEventListener('change', () => {
+    $('transit-departure-label').hidden = input.value !== 'TRANSIT';
+    clearDirections('Travel mode changed. Get directions to update your trip.');
+  }));
+  $('transit-departure').addEventListener('input', () => clearDirections('Departure changed. Get directions to update your trip.'));
 
   // Nearby parking, public transit, cafés, and restaurants for the selected pickup hub.
   const NEARBY_LABELS = {
@@ -850,6 +873,7 @@
         container.append(text('p', 'No feasible itineraries matched your request.', 'empty'));
         return;
       }
+      if (result.serviceDate) container.append(text('p', `Travel date ${result.serviceDate} · Pacific time`, 'muted'));
       result.itineraries.forEach((it) => {
         const card = text('article', '', 'admin-card');
         card.append(
@@ -861,9 +885,25 @@
         }
         const legsList = text('ol', '', 'stops');
         it.legs.forEach((leg) => {
-          const item = text('li', `${leg.mode}: ${leg.origin.name} → ${leg.destination.name} (${leg.departureTime || '--'}–${leg.arrivalTime || '--'}, ${leg.durationMinutes} min, ${leg.timeKind})`);
+          const provider = {
+            bart_api: 'BART timetable', google_transit_schedule: 'Google transit timetable',
+            shuttle_schedule: leg.isScheduled ? 'Company shuttle timetable' : 'Estimated shuttle stop time',
+            google_routes: 'Google route estimate',
+            bart_estimated: 'Estimated BART times', distance_estimate: 'Distance-based estimate',
+          }[leg.source] || (leg.timeKind === 'scheduled' ? 'Scheduled' : 'Estimated');
+          const clock = (instant, fallback) => instant && instant.slice(0, 10) !== result.serviceDate
+            ? `${instant.slice(0, 10)} ${fallback}` : fallback || '--';
+          const item = text('li', `${leg.mode}: ${leg.origin.name} → ${leg.destination.name} (${clock(leg.departureAt, leg.departureTime)}–${clock(leg.arrivalAt, leg.arrivalTime)}, ${leg.durationMinutes} min, ${provider})`);
           if (leg.availableSeats !== null && leg.availableSeats !== undefined) {
             item.append(text('span', ` · ${leg.availableSeats} seats open`, 'muted'));
+          }
+          if (leg.instructions?.length) {
+            const details = document.createElement('details');
+            details.append(text('summary', 'Directions and transfers'));
+            const steps = text('ol', '');
+            leg.instructions.forEach((instruction) => steps.append(text('li', instruction)));
+            details.append(steps);
+            item.append(details);
           }
           legsList.append(item);
         });
@@ -928,13 +968,15 @@
           body: JSON.stringify({
             timeMode: $('commute-time-mode').value,
             targetTime: $('commute-target-time').value,
+            serviceDate: $('commute-service-date').value || undefined,
             preference: $('commute-preference').value,
             modes,
           }),
-        });
+        }, 30000);
         renderItineraries(result);
         $('commute-plan-status').textContent = `${result.itineraries.length} feasible option(s) found.`;
       } catch (err) {
+        $('commute-results').replaceChildren();
         $('commute-plan-status').textContent = err.message;
       }
     });
