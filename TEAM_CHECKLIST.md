@@ -49,7 +49,7 @@ To run the fleet acceptance suite, install `backend/requirements.txt` and Python
 - [x] Separate browser-restricted Maps JavaScript key configured on Pradeep’s Mac.
 - [x] Real address lookup, directions, times, instructions and Google map rendering verified with Google enabled.
 - [ ] Each teammate: configure local Google keys (or project-approved development keys) and appropriate IP/referrer restrictions.
-- [ ] Update Jenkins to run application tests; its current job checks the README and archives source.
+- [x] Jenkins test job and separate Chromium/PostgreSQL worker configured; skips and test failures block the deployment step.
 - [ ] Provide public deployment, provider-required terms/privacy pages, and production configuration if deploying publicly.
 
 ## Features not implemented
@@ -57,7 +57,19 @@ To run the fleet acceptance suite, install `backend/requirements.txt` and Python
 - [ ] Email verification, password reset and revocable server-side sessions for account recovery/all-device logout.
 - [ ] Admin UI/endpoint to promote or provision admin accounts (initial admin still provisioned in DB).
 - [ ] Live GTFS/BART schedule verification with a configured `BART_API_KEY` and `GOOGLE_MAPS_API_KEY`.
-- [x] Mocked UI regression tests for the Google admin location picker and employee commute map preview; broader portal workflows still need browser verification.
+- [x] Mocked UI regression tests for the Google admin location picker and employee commute map preview; real Chromium tests also cover managing employees and vehicles, fleet publishing, commute planning and driver updates.
 - [ ] Migrate the teammate’s optional legacy address autocomplete to Places Autocomplete (New) before enabling it for new Google projects. Typed addresses and server-side lookup work now.
 
 Available seats currently means shuttle capacity minus assigned employees. It is not a reservation guarantee. Schedule times do not yet define operating dates or a service calendar.
+
+
+## Pradeep — testing and release
+
+- [x] Nearest-hub address payload regression covered.
+- [x] Browser workflows for admin vehicle creation, employee assignment, and employee commute planning.
+- [x] Admin publishes a fleet plan and the assigned rider sees the pickup and office schedule.
+- [x] Driver position update through distance-based ETA to a near-pickup alert in the signed-in rider dashboard.
+- [x] Backend, UI, database and browser suites required by Jenkins.
+- [x] Optional deploy step selects the tested commit and waits for its database-backed readiness response.
+- [ ] Provision the public app and database, configure the deploy hook, and record the verified URL and commit.
+- [ ] Verify signup/login, employee, driver, admin, Google mapping and rider alerts on the hosted service.

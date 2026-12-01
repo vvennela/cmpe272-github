@@ -2,6 +2,8 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from dotenv import load_dotenv
 from flask import Flask, render_template
 
@@ -54,6 +56,14 @@ def create_app(config=None):
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}
+
+    @app.get("/readyz")
+    def readiness():
+        try:
+            db.session.execute(text("SELECT id FROM shuttle_routes LIMIT 0"))
+        except SQLAlchemyError:
+            return {"status": "database unavailable"}, 503
+        return {"status": "ok", "revision": os.getenv("RENDER_GIT_COMMIT", "local")}
 
     return app
 
