@@ -211,7 +211,12 @@
           mapState.ready = null;
           mapFailure('Google Maps access is unavailable. Check the map setup, then try Retry map. Hubs and schedules still work.');
         };
-        mapState.instance = new maps.Map($('map'), { center: { lat: 37.37, lng: -121.95 }, zoom: 11, maxZoom: 18, mapId: $('map').dataset.mapId || 'DEMO_MAP_ID', mapTypeControl: false, streetViewControl: false, gestureHandling: 'cooperative' });
+        mapState.instance = new maps.Map($('map'), {
+          center: { lat: 37.37, lng: -121.95 }, zoom: 11, maxZoom: 18,
+          mapId: $('map').dataset.mapId || 'DEMO_MAP_ID',
+          mapTypeControl: false, streetViewControl: false, gestureHandling: 'cooperative',
+          ...(maps.ColorScheme?.DARK ? { colorScheme: maps.ColorScheme.DARK } : {}),
+        });
         mapState.info = new maps.InfoWindow();
         renderMap();
         fitMap();
@@ -1118,6 +1123,22 @@
     window.addEventListener('hashchange', revealVisibleSections);
   }
 
+  function focusQuickJump() {
+    const details = document.querySelector('.coordinate-details');
+    if (details) details.open = true;
+    const target = $('nearest-address') || $('hub-list');
+    $('workspace')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    target?.focus();
+  }
+  $('quick-jump-btn')?.addEventListener('click', focusQuickJump);
+  $('workbench-command-trigger')?.addEventListener('click', focusQuickJump);
+  document.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      focusQuickJump();
+    }
+  });
+
   setFlapText('BAY AREA SHUTTLE');
   updateClock();
   if (!/jsdom/i.test(navigator.userAgent)) {
@@ -1207,6 +1228,17 @@
         if (it.warnings?.length) {
           it.warnings.forEach((w) => card.append(text('p', w, 'muted')));
         }
+        const totalMins = Math.max(1, it.legs.reduce((sum, leg) => sum + (Number(leg.durationMinutes) || 0), 0));
+        const gantt = text('div', '', 'commute-gantt');
+        gantt.setAttribute('aria-hidden', 'true');
+        it.legs.forEach((leg) => {
+          const mins = Math.max(1, Number(leg.durationMinutes) || 0);
+          const cls = leg.mode === 'SHUTTLE' ? 'leg-shuttle' : leg.mode === 'BART' ? 'leg-bart' : leg.mode === 'BUS' ? 'leg-bus' : '';
+          const seg = text('span', `${leg.mode} ${mins}m`, `commute-gantt-leg ${cls}`.trim());
+          seg.style.flex = `${Math.max(1, mins)} 1 ${Math.max(54, Math.round((mins / totalMins) * 260))}px`;
+          gantt.append(seg);
+        });
+        card.append(gantt);
         const legsList = text('ol', '', 'commute-legs');
         it.legs.forEach((leg) => {
           const provider = {

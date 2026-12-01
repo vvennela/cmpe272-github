@@ -10,6 +10,9 @@
     {% endif %}
   </nav>
   <div class="account-nav">
+    {% if request.endpoint == 'dashboard' and current_user %}
+    <button type="button" id="quick-jump-btn" class="cmdk-pill" title="Jump to hub lookup (Cmd/Ctrl+K)"><kbd>⌘K</kbd><span>Jump to hub</span></button>
+    {% endif %}
     {% if current_user %}
     <span class="account-name">{{ current_user.name }}</span>
     <form method="post" action="{{ url_for('auth.logout') }}" class="logout-form" novalidate>

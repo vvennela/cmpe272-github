@@ -339,3 +339,12 @@ test('split-flap board normalizes long slash-separated station names without mid
   berryessaNode.dispatchEvent(new w.Event('click', { bubbles: true }));
   assert.equal($('flap-board').dataset.current, 'BERRYESSA');
 });
+
+test('workbench command trigger opens address lookup and preserves tracked bus schematic', async t => {
+  const { $, w } = await setup(t);
+  assert.equal(w.document.querySelector('.coordinate-details').open, false);
+  $('workbench-command-trigger').click();
+  assert.equal(w.document.querySelector('.coordinate-details').open, true);
+  assert.equal(w.document.activeElement, $('nearest-address'));
+  assert.match($('hero-schematic').textContent, /BUS 104/);
+});

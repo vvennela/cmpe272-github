@@ -7,7 +7,7 @@
   <title>ShuttleScope · Bay Area Commuter Network</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
   <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
 </head>
@@ -66,6 +66,23 @@
           <circle r="4.5" class="svg-pulse pulse-bone">
             <animateMotion dur="5.4s" repeatCount="indefinite" begin="1.1s" path="M 178 226 L 266 268 L 424 268 L 566 184"/>
           </circle>
+
+          <g class="svg-bus-badge" aria-hidden="true">
+            <rect x="292" y="196" width="76" height="22" rx="4" fill="#18221D" stroke="#B7C99B" stroke-width="1.3"/>
+            <rect x="298" y="201" width="12" height="9" rx="1.5" fill="#B7C99B"/>
+            <circle cx="301" cy="212" r="1.5" fill="#111714"/>
+            <circle cx="307" cy="212" r="1.5" fill="#111714"/>
+            <circle cx="321" cy="207" r="2.6" fill="#4EA776"/>
+            <text x="328" y="210">BUS 104</text>
+          </g>
+          <g class="svg-bus-badge" aria-hidden="true">
+            <rect x="314" y="88" width="76" height="22" rx="4" fill="#251C18" stroke="#C68157" stroke-width="1.3"/>
+            <rect x="320" y="93" width="12" height="9" rx="1.5" fill="#C68157"/>
+            <circle cx="323" cy="104" r="1.5" fill="#111714"/>
+            <circle cx="329" cy="104" r="1.5" fill="#111714"/>
+            <circle cx="343" cy="99" r="2.6" fill="#4EA776"/>
+            <text x="350" y="102">BUS 208</text>
+          </g>
 
           <g class="svg-station" tabindex="0" data-station="Antioch / East Bay BART" data-detail="Yellow Line rail feed · First-mile BART connection">
             <circle cx="52" cy="54" r="6"/>
@@ -166,9 +183,9 @@
     <div class="band-inner">
       <div class="intro">
         <div>
-          <p class="section-index">01 · LIVE NETWORK &amp; SCHEDULES</p>
-          <h2 class="editorial-heading">Pickup hubs, routes &amp; <em>arrivals</em></h2>
-          <p class="subtitle">Select a station below to sync the map, departure board, nearby parking, and route directions.</p>
+          <p class="section-index">01 · LIVE NETWORK &amp; DISPATCH</p>
+          <h2 class="editorial-heading">Made for fast morning <em>dispatch clarity.</em></h2>
+          <p class="subtitle">Select a Bay Area pickup hub below to sync live corridor routes, departure timetables, nearby parking, and route directions.</p>
         </div>
         <div class="refresh-block">
           <button id="refresh" disabled class="button secondary" type="button"><span aria-hidden="true">↻</span> Refresh network</button>
@@ -179,6 +196,14 @@
       <div id="network-status" class="network-status" role="status" aria-live="polite">Loading shuttle network…</div>
 
       <section class="workspace" aria-label="Explore your commute" aria-busy="true" id="workspace">
+        <div class="workbench-chrome">
+          <div class="workbench-chrome-left">
+            <span class="chrome-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <button type="button" id="workbench-command-trigger" class="chrome-command-btn"><kbd>⌘K</kbd><span>Search street address, coordinates, or jump to hub…</span></button>
+          </div>
+          <span class="workbench-chrome-meta">SOUTH &amp; EAST BAY DISPATCH · PACIFIC TIME</span>
+        </div>
+        <div class="workspace-grid">
         <aside class="hub-panel" aria-labelledby="hub-heading">
           <div class="section-heading"><h2 id="hub-heading">Pickup hubs <span id="hub-count" class="count">0</span></h2></div>
           <p class="muted">Choose where your shuttle journey begins.</p>
@@ -213,6 +238,7 @@
           <div id="shuttle-tracking"></div>
           <div id="schedule"><p class="empty">Choose a pickup hub to see its schedule.</p></div>
         </section>
+        </div>
       </section>
     </div>
   </section>
@@ -221,8 +247,8 @@
     <div class="band-inner">
       <div class="nearby-header">
         <div>
-          <p class="section-index">02 · STATION SURROUNDINGS</p>
-          <h2 id="nearby-heading" class="editorial-heading">Parking, transit &amp; <em>nearby places</em></h2>
+          <p class="section-index">02 · FIRST-MILE &amp; SURROUNDINGS</p>
+          <h2 id="nearby-heading" class="editorial-heading">Built for every mile <em>around your stop.</em></h2>
           <p id="nearby-hub-label" class="muted">Choose a pickup hub above to explore parking, transit, and nearby spots.</p>
         </div>
         <div class="nearby-tabs" role="group" aria-label="Nearby place categories">
@@ -279,7 +305,7 @@
       <div class="commute-header">
         <div>
           <p class="section-index">04 · DOOR-TO-DESK PLANNER</p>
-          <h2 id="commute-heading" class="editorial-heading">Employee profile &amp; <em>multimodal commute</em></h2>
+          <h2 id="commute-heading" class="editorial-heading">One unified <em>commute timeline.</em></h2>
         </div>
         <p id="commute-company-destination" class="muted">Company destination loads automatically after sign-in.</p>
       </div>
