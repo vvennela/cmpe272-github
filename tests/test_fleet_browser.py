@@ -46,7 +46,7 @@ class FleetBrowserTest(unittest.TestCase):
             ])
             self.emails = {}
             for name, role, lat, lng in (
-                ("Operator", "ADMIN", None, None), ("West Rider", "EMPLOYEE", 37.38, -122.04),
+                ("Operator", "ADMIN", None, None), ("Test Driver", "DRIVER", None, None), ("West Rider", "EMPLOYEE", 37.38, -122.04),
                 ("East Rider", "EMPLOYEE", 37.38, -121.97), ("Distant Rider", "EMPLOYEE", 37.80, -122.27),
                 ("No Coordinates", "EMPLOYEE", None, None), ("Off Shift", "EMPLOYEE", 37.38, -122.04),
             ):
@@ -82,7 +82,7 @@ class FleetBrowserTest(unittest.TestCase):
         page.get_by_label("Email").fill(email)
         page.get_by_label("Password", exact=True).fill(self.password)
         page.locator("#account-submit").click()
-        page.wait_for_url(self.base + "/")
+        page.locator("#hub-heading").wait_for(state="visible")
         return page
 
     def test_admin_compares_and_publishes_then_employee_reads_personal_schedule(self):
@@ -159,3 +159,53 @@ class FleetBrowserTest(unittest.TestCase):
         panel.get_by_label("Arrive at office by").fill("08:55")
         expect(panel.locator("#fleet-results")).to_be_hidden()
         expect(panel.locator("#fleet-publish")).to_be_disabled()
+
+    def test_manage_vehicle_employee_commute_and_driver_arrival(self):
+        from playwright.sync_api import expect
+
+        admin = self.sign_in("operator@example.com")
+        admin.get_by_role("link", name="Admin portal").click()
+        form = admin.locator("#shuttle-form")
+        for label, value in [("Vehicle name / label", "Test Express"), ("Passenger capacity", "8"),
+                             ("Latitude", "37.1"), ("Longitude", "-122.1")]:
+            form.get_by_label(label).fill(value)
+        with admin.expect_response(lambda r: r.url.endswith("/api/admin/shuttles") and r.request.method == "POST") as created:
+            form.get_by_role("button", name="Add shuttle").click()
+        vehicle = created.value.json()["shuttle"]["id"]
+        expect(admin.locator("#shuttle-list")).to_contain_text("Test Express")
+        driver_id = next(uid for uid, email in self.emails.items() if email == "test.driver@example.com")
+        admin.locator("#route-name").fill("Office Express")
+        admin.locator("#route-shuttle").select_option(str(vehicle))
+        admin.locator("#route-driver").select_option(str(driver_id))
+        admin.locator("#route-origin").select_option(label="West Station (#1)")
+        admin.locator("#route-form button[type=submit]").click()
+        expect(admin.locator("#route-list")).to_contain_text("Office Express")
+        employee = admin.locator("#employee-list article").filter(has_text="west.rider@example.com")
+        employee.locator("select").nth(0).select_option(label="West Station")
+        employee.locator("select").nth(1).select_option(label="Office Express (07:30)")
+        employee.get_by_role("button", name="Save assignment").click()
+        expect(employee).to_contain_text("Assigned hub: West Station")
+        admin.context.close()
+        rider = self.sign_in("west.rider@example.com")
+        expect(rider.locator("#employee-assignment")).to_contain_text("Office Express")
+        with rider.expect_response(lambda r: r.url.endswith("/api/commute/plan")) as planned:
+            rider.locator("#plan-commute-btn").click()
+        self.assertEqual(planned.value.status, 200)
+        self.assertTrue(planned.value.json()["itineraries"])
+        expect(rider.locator("#commute-results")).to_contain_text("SHUTTLE")
+        expect(rider.locator("#arrival-alert")).to_be_hidden()
+
+        driver = self.sign_in("test.driver@example.com")
+        token = driver.locator('meta[name="csrf-token"]').get_attribute("content")
+        result = driver.request.post(self.base + f"/api/admin/shuttles/{vehicle}/position",
+                                     headers={"X-CSRF-Token": token},
+                                     data={"latitude": 37.381, "longitude": -122.04})
+        self.assertEqual(result.status, 200)
+        driver.context.close()
+        rider.reload()
+        expect(rider.locator("#arrival-alert")).to_contain_text("Test Express is near West Station")
+        expect(rider.locator("#arrival-alert")).to_contain_text("1 min")
+        rider.context.close()
+        other = self.sign_in("east.rider@example.com")
+        expect(other.locator("#employee-assignment")).to_contain_text("No shuttle route assigned")
+        expect(other.locator("#arrival-alert")).to_be_hidden()
