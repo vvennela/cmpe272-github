@@ -54,17 +54,19 @@ Light surfaces and slate-teal type keep the road map legible. Brand teal indicat
 
 System-installed Avenir/Segoe UI for prose, Trebuchet for the restrained headline, and system monospace for schedule times. No remote font dependency or font swap. Localized numeric and load-time formatting uses en-US and America/Los_Angeles. Stored schedule times are displayed as Pacific clock times without inventing operating dates.
 
+Use direct, sentence-case headings and concise supporting copy. Avoid decorative eyebrow labels when the section heading already provides context; reserve small text for meaningful metadata, field labels, and status.
+
 ## Layout
 
 Maximum 1600px page width. At 1200px and above: hub rail, geographic map, schedule rail. Below 1200px: hub rail and stacked map/schedule. Below 760px: one document-scrolling column; the hub choices remain paired. Map height is reserved before loading. All content panels have natural height; no global viewport clipping. Lists intentionally render all hubs because the existing network API returns the complete small network; revisit API pagination for a larger service.
 
 ## Elevation & Depth
 
-Flat white panels with quiet borders; shadows are limited to map markers. The map stays below document controls. No floating dialogs or global overlay system is needed.
+White panels use quiet borders, softly layered shadows, and consistent spacing to distinguish sections without heavy outlines. The header and admin section menu remain visually light. The map stays below document controls. No floating dialogs or global overlay system is needed.
 
 ## Shapes
 
-16px panel corners, 8px buttons, 10px hub cards. Filled hub markers, hollow stops, and square gold shuttle markers encode type through shape and color.
+18px panel corners, 10px controls, and 12px hub cards. Filled hub markers, hollow stops, and square gold shuttle markers encode type through shape and color.
 
 ## Components
 

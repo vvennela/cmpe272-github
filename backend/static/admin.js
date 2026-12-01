@@ -220,7 +220,27 @@ import { initFleetPlanner } from "./fleet_planner.js";
         await loadAll();
       });
 
-      row.append(hubSelect, routeSelect, saveBtn, activeBtn);
+      const deleteBtn = el('button', 'Delete', 'button secondary compact employee-delete');
+      deleteBtn.type = 'button';
+      deleteBtn.setAttribute('aria-label', `Delete employee ${emp.name}`);
+      deleteBtn.addEventListener('click', async () => {
+        if (!window.confirm(`Permanently delete ${emp.name}'s employee account? This cannot be undone.`)) return;
+        deleteBtn.disabled = true;
+        try {
+          await api(`/api/admin/employees/${emp.userId}`, { method: 'DELETE' });
+          await loadAll();
+        } catch (err) {
+          const status = el('p', err.message, 'field-error');
+          status.setAttribute('role', 'status');
+          status.setAttribute('aria-live', 'polite');
+          card.querySelector('.employee-delete-status')?.remove();
+          status.classList.add('employee-delete-status');
+          card.append(status);
+          deleteBtn.disabled = false;
+        }
+      });
+
+      row.append(hubSelect, routeSelect, saveBtn, activeBtn, deleteBtn);
       card.append(row);
       list.append(card);
     });

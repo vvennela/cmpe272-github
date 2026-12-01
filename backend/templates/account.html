@@ -11,14 +11,12 @@
 {% include '_header.html' %}
 <main class="account-layout" id="main">
   <section class="account-intro" aria-labelledby="account-intro-title">
-    <p class="eyebrow">YOUR DAILY CONNECTION</p>
     <h1 id="account-intro-title">A place for<br>your commute.</h1>
     <p>Your ShuttleScope account starts here. Explore the South Bay shuttle network and find your pickup hub.</p>
     <div class="account-route" aria-hidden="true"><span>YOU</span><i></i><span>YOUR HUB</span><i></i><span>YOUR SHUTTLE</span></div>
     <a href="{{ url_for('dashboard') }}">Explore the shuttle network</a>
   </section>
   <section class="account-panel panel" aria-labelledby="account-heading">
-    <p class="eyebrow">{{ 'GET STARTED' if mode == 'signup' else 'WELCOME BACK' }}</p>
     <h2 id="account-heading">{{ 'Create your account' if mode == 'signup' else 'Log in to ShuttleScope' }}</h2>
     <p class="account-description">{{ 'Create an employee account with your email and a password.' if mode == 'signup' else 'Enter your email and password to continue.' }}</p>
     <form id="account-form" method="post" action="{{ url_for('auth.signup' if mode == 'signup' else 'auth.login') }}" novalidate data-mode="{{ mode }}">

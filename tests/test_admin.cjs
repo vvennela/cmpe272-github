@@ -5,10 +5,11 @@ const path=require('node:path');
 const {JSDOM}=require('jsdom');
 const root=path.resolve(__dirname,'..');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup(t,withMap=true){
+async function setup(t,withMap=true,employeeRows=[]){
   const dom=new JSDOM(fs.readFileSync(path.join(root,'backend/templates/admin.html'),'utf8'),{url:'http://localhost/admin',runScripts:'outside-only'});
   t.after(()=>dom.window.close());
   const w=dom.window,$=id=>w.document.getElementById(id);
+  let activeEmployeeRows=employeeRows;
   $('location-picker-map').dataset.browserKey=withMap?'test-key':'';
   const maps=[],markers=[],calls=[];
   w.google={maps:{
@@ -18,9 +19,15 @@ async function setup(t,withMap=true){
   }};
   w.fetch=async(url,options)=>{
     calls.push({url,options});
+    if(url.startsWith('/api/admin/employees/')&&options.method==='DELETE'){
+      const userId=Number(url.split('/').pop());
+      activeEmployeeRows=activeEmployeeRows.filter(employee=>employee.userId!==userId);
+      return {ok:true,json:async()=>({deleted:true})};
+    }
     const data=url.endsWith('/monitoring')?{company:{name:'Office',latitude:37.3,longitude:-122},routes:[],shuttles:[]}
       :url.endsWith('/locations')?{locations:[{id:1,name:'Hub',address:'Hub road',isActive:true,latitude:37.4,longitude:-122,type:'BUS_STOP'}]}
-      :url.endsWith('/drivers')?{drivers:[]}:{employees:[]};
+      :url.endsWith('/drivers')?{drivers:[]}
+      :url.startsWith('/api/admin/employees?')?{employees:activeEmployeeRows}:{employees:[]};
     return {ok:true,json:async()=>data};
   };
   const planner=fs.readFileSync(path.join(root,'backend/static/fleet_planner.js'),'utf8').replace('export function initFleetPlanner','function initFleetPlanner');
@@ -75,4 +82,26 @@ test('admin employee form creates an account and refreshes the roster',async(t)=
   assert.match($('employee-create-status').textContent,/Employee account created/);
   assert.equal($('employee-create-password').value,'');
   assert.ok(calls.some(call=>call.url.startsWith('/api/admin/employees?q=')));
+});
+test('admin can cancel or confirm permanent employee deletion',async(t)=>{
+  const employee={userId:7,name:'Riley Sample',email:'riley@example.com',address:'42 Example Street',isActive:true,pickupLocationId:null,shuttleRouteId:null,pickupLocationName:null,shuttleRouteName:null};
+  const {w,$,calls}=await setup(t,false,[employee]);
+  let confirmMessage='';
+  let allowDelete=false;
+  w.confirm=message=>{confirmMessage=message;return allowDelete;};
+  const findDeleteButton=()=>[...$('employee-list').querySelectorAll('button')].find(button=>button.textContent==='Delete');
+
+  findDeleteButton().click();
+  await tick();
+  assert.match(confirmMessage,/Permanently delete Riley Sample's employee account/);
+  assert.equal(calls.some(call=>call.options.method==='DELETE'),false);
+  assert.equal($('employee-list').querySelectorAll('.admin-card').length,1);
+
+  allowDelete=true;
+  findDeleteButton().click();
+  await tick();await tick();await tick();
+  const deletion=calls.find(call=>call.url==='/api/admin/employees/7');
+  assert.equal(deletion.options.method,'DELETE');
+  assert.equal($('employee-list').querySelectorAll('.admin-card').length,0);
+  assert.match($('employee-list').textContent,/No matching employees found/);
 });
