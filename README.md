@@ -1,78 +1,95 @@
-**IDEA:**
+# ShuttleScope 🔭
 
-Shuttle coordination for companies to optimize shuttle routes with consideration of employee locations, pickup hubs (considering park-and-ride, nearby public transit, etc), shuttle tracking, and user notifications.
+ShuttleScope helps an employer see which employees can reach the office on time with the shuttles and seats available. Administrators can compare pickup plans before publishing one. Riders can then find their assigned hub, get directions, and follow their shuttle to pickup.
 
-**Project Title/Name** - **ShuttleScope 🔭**
+**CMPE 272 team** — Pradeep Vuyyuru, Vishnu Vennelakanti, Katherine Li, and Ralph Tchaya. [Original project proposal](docs/project-proposal.md)
 
-## Run the local class demo
+## Run the class demo
 
-Start Docker Desktop and run this command from the repository root.
+Install Git and Docker with the Compose plugin. Start Docker, then run the following in a terminal.
 
 ```sh
-docker compose -f docker-compose.demo.yml up --build -d
+git clone https://github.com/vvennela/cmpe272-github.git
+cd cmpe272-github
+docker compose -f docker-compose.demo.yml up --build --wait
+curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://localhost:5273/readyz
 ```
 
-Open [ShuttleScope Demo](http://localhost:5273/). The demo runs on localhost with its own accounts, sample Maps data, and simulated GPS. See the [class demo runbook](CLASS_DEMO.md) for the sign-ins, presentation walkthrough, and optional live Google Maps setup.
+The readiness response includes `"status":"ok"` once Flask can reach PostgreSQL. The class demo uses sample accounts, local map data, and simulated shuttle movement. It runs without Google credentials.
 
-**Abstract (300-500 words)**
+- **Try the rider flow.** Select a pickup hub to view its schedule. Open **My shuttle** to see the demo rider’s assignment and pickup countdown, then select **Show on map**. [Open the rider demo](http://localhost:5273/demo)
+- **Try the admin flow.** Open **Fleet**, select an office and shuttle count, and click **Compare fleet plans**. Compare the riders served, open seats, and travel times. Publish a plan to apply its assignments, or leave the preview to keep the current schedule. [Open the admin demo](http://localhost:5273/demo/admin)
 
-Many large enterprises in the Bay Area offer a complimentary shuttle for their employees to and from their regional offices. For employers, this complimentary shuttle can help increase employee retention while cutting real estate costs as they no longer need as many parking spots. For employees, using the shuttle service can reduce the stress of commuting, which often means a higher morale.
+Stop the demo with `docker compose -f docker-compose.demo.yml down`. Its named PostgreSQL volume preserves changes between runs. For sample sign-ins and optional live Google Maps configuration, see the [class demo runbook](CLASS_DEMO.md).
 
-However, enterprises face a critical efficiency problem when they reach this scale. They need to minimize the number of routes, travel times and the number of shuttles while maximizing the number of employees on these shuttles.
+## Features and implementation
 
-Our solution is ShuttleScout, a mobile and web application that makes it easy for enterprises to coordinate their shuttle fleet. Enterprises simply provide a list of employees and a number of shuttles, and ShuttleScout optimizes the route. Each shuttle route takes into account travel time and automatically texts employees when the shuttle is nearby. In addition, the enterprise can easily broadcast changes to their shuttle routes to relevant employees via phone notifications.
+| Project requirement | Implemented behavior |
+| --- | --- |
+| Optimize routes using employee locations and fleet capacity | The planner evaluates saved pickup hubs against employee walking limits, shuttle seats, existing trips, and office arrival deadlines. It compares alternatives and identifies riders it could not place. Planning uses distance-based travel-time estimates. |
+| Find a hub and get directions | Riders can look up a starting address and request walking, cycling, transit, or driving directions. Live Google mode provides route geometry, distance, duration, and steps when available. Hubs can include parking prices, access instructions, bike parking notes, and nearby businesses. |
+| Track shuttles and estimate arrivals | The rider map refreshes positions every ten seconds. Pickup ETA includes intermediate stops and scheduled holds. The dashboard shows when a position is stale or unavailable and alerts an assigned rider when their shuttle approaches. |
+| Manage employees and shuttle service | Admins can create employee and driver accounts, search assignments by employee or shuttle, configure offices and vehicles, and manage pickup hubs, routes, and stop times. Role checks protect employee records and fleet operations. |
 
-We plan to offer quality-of-life features such as nearby park-and-ride lots and costs, nearby public transportation options for the “last mile”, and pickup hub location information such as bike parking, nearby establishments, and parking options. Administrators will have options to add, remove, or edit information about employee quantities and locations, shuttle information, and route timing preferences in order to see possible and optimized information about routes.
+**Additional features**
 
-We plan to utilize a variety of enterprise technologies for this application, such as: GitHub, Amazon Web Services, CI/CD, PostgreSQL, and mapping API services. We also plan to make our service highly available, scalable and idempotent so that both employees and employers can maintain a high degree of confidence in our service.
+- **Coverage by hub.** Select a hub on the admin map to highlight assigned employees and see how many use each shuttle at that pickup. This distinguishes demand at one stop from total assignments along a route.
+- **Historical utilization and BI exports.** Analytics charts compare vacancies by shuttle and show how scheduled seat use changes over recorded service days. Select a period and shuttle, then use **Generate report** to download a Power BI project or Tableau workbook. Seat counts come from rider assignments.
+- **Multiple offices.** Compare a plan for a selected campus using its employees and arrival deadline. Publishing updates the selected roster while preserving other assignments.
 
-The main goal of this project is to provide a solution to fleet management so that enterprises can focus on their core business rather than dedicating a huge number of resources for this optimization problem.
+**Scope of the demo.** Pickup alerts appear in the rider dashboard. AWS SMS delivery, admin phone broadcasts, and carpool matching remain proposal items. The setup above runs the application locally.
 
-**Potential Features:**
+## Code quality and documentation
 
-- Interactive map showing directions to get to the pickup hub
-- Show pickup hub information (park and ride fees, nearby free parking, nearby public transit, nearby bike parking)
-- Broadcast user notifications for shuttle eta (eg. “Your shuttle will be at [name] pickup up in 5 minutes”)
-- Admin should be able to see and pick shuttle routes from a pool of options that consider where employees are located, possible routes, and time estimations
-- Show shuttle current location along route
-- Admin dashboard to input number of shuttles, shuttle capacity, add/remove/edit employees and employee information
-- Show shuttle hub nearby establishments (e.g. cafes for morning coffee or restaurants for drop-off happy hours)
+Flask route handlers validate HTTP requests and enforce role checks. Services implement planning, tracking, and reporting. SQLAlchemy repositories and PostgreSQL migrations manage stored data. The browser uses JavaScript modules for the map and dashboards. [Routes](backend/routes/) · [Services](backend/services/) · [Migrations](database/migrations/)
 
-**Extra Features (time permitting):**
+- The optimizer gives riders with fewer feasible hubs first choice and reserves time for a shuttle to travel between scheduled trips. [Fleet optimizer](backend/services/fleet_optimizer.py)
+- Publishing checks whether the underlying plan inputs changed and uses a transaction to write routes, stops, and assignments together. Retrying the same publication returns the original receipt. [Plan publication](backend/services/fleet_planning.py)
+- Utilization history carries the last known state forward between recorded changes. Its intraday chart counts a physical shuttle once even when schedules overlap. [Utilization calculations](backend/services/utilization.py)
 
-- Display shuttle fullness
-- Information about number of employees getting on at each stop (for future planning purposes)
-- Carpool coordination (employees who live near each other can carpool to shuttle hub)
-- Other vehicles, such as vans or cars
-- Track which employee is on which shuttle
+## Functional tests and results
 
-**Project Milestones (Including Dates)**
+The CI entry point runs JavaScript tests, Python tests, PostgreSQL integration tests, and browser workflows in Chromium. PostgreSQL tests create a unique schema and clean it up after each run. Local tests use fixtures for external providers so an outage cannot change their expected results. [CI script](ci/run.sh) · [Database fixture](tests/fleet_postgres.py)
 
-1. 10/9 - Publish public GitHub repository & craft CI/CD pipeline
-2. 10/13 - Design APIs & Database Schema
-3. 10/20 - Build UI wireframes & define frontend functionality
-4. 10/24 - Build the core algorithmic logic that forms efficient routes
-5. 10/31 - Integrate mapping API and business logic so that routes are realistic
-6. 11/15 - Flesh out frontend; UI complete and prototype completed
-7. 11/22 - Develop and deploy user notifications via AWS
-8. 11/31 - Deploy service to the cloud and ensure it is operational
+| Functional case | What the test verifies |
+| --- | --- |
+| Two admins claim the last seat | Only one assignment can succeed. Moving a trip to a smaller vehicle also respects its capacity. [Capacity tests](tests/test_fleet_capacity.py) |
+| An admin publishes a plan | The rider sees the assigned pickup and office schedule. Replaying a publication preserves the result, and a failed write rolls back the change. [Browser workflow](tests/test_fleet_browser.py) · [Publication tests](tests/test_fleet_planning.py) |
+| A shuttle approaches or passes a pickup | Position and ETA update as reports arrive. The rider’s pickup alert clears after the shuttle passes. [Tracking browser tests](tests/test_shuttle_tracking_browser.py) |
+| A provider fails | A failed path request can recover without reloading the page. Riders can distinguish an estimated transit itinerary from a provider schedule. [Map recovery](tests/test_shuttle_tracking_browser.py) · [Rider directions](tests/test_rider_directions_browser.py) |
+| Someone requests admin data or exports | Guest and rider sessions cannot access admin-only reports. A permitted export matches the shuttle and date range selected on the dashboard. [Account tests](tests/test_auth.py) · [Report tests](tests/test_fleet_browser.py) |
 
-**Project Requirements, Equipment, Risks**
+### Verified results
 
-- Map API to discern directions and available pickup hubs
-- PostgreSQL
-- GitHub
-- Amazon Web Services
-- Google Maps Geolocation API?
-- Create an account and log in
+A clean checkout of application revision [`e743913`](https://github.com/vvennela/cmpe272-github/commit/e743913789d5634d33a42c11ec6297a3b807c8d0) passed **181 tests with zero failures** using the repository’s CI script, Chromium, and a disposable PostgreSQL 17 database.
 
-**Users**:
+| Suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| JavaScript UI | 34 | 0 | 0 |
+| Python, including database integration and Chromium end-to-end tests | 147 | 0 | 7 |
 
-- View pick up locations near user area
-- The user should be able to see shuttle departure and arrival time
-- The user should be able to receive notifications about delays
-- Admins can create and remove employees
-- Admins create and manage shuttle routes
-- Admins can view employee needs depending on geographical location
+The seven skips are opt-in tests for live Google routing, BART and VTA schedules, and checks against a running deployment. All required tests ran. The screenshots below show excerpts from the same CI run.
 
-**Risks**: shuttle capacity overloads, privacy risks concerning location/data leaks, reliability of service concerning shuttle times/etas
+**JavaScript UI test output**
+
+![Node test runner showing the GPS fallback case and 34 passing UI tests with zero failures](docs/test-results/javascript.png)
+
+**Python, database, and browser test output**
+
+![Python unittest output showing 154 discovered tests, successful completion, and seven skips](docs/test-results/python.png)
+
+### Reproduce the test run
+
+Use Python 3.13, Node.js 22.13 or later, Chromium, and a disposable PostgreSQL 17 database. From the repository root, the following uses a local PostgreSQL account with permission to create a database and its test schemas.
+
+```sh
+python3 -m venv "$HOME/.venvs/shuttlescope-ci"
+. "$HOME/.venvs/shuttlescope-ci/bin/activate"
+python -m pip install -r ci/requirements.txt
+python -m playwright install chromium
+createdb shuttlescope_test
+export FLEET_TEST_DATABASE_URL='postgresql+psycopg2:///shuttlescope_test'
+sh ci/run.sh
+```
+
+Run `createdb` once. The CI script installs the locked JavaScript dependencies and fails if a required test is skipped. The Jenkins worker provisions its own PostgreSQL and Chromium environment. [Jenkins setup](jenkins/README.md)
