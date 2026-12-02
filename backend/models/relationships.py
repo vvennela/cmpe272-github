@@ -41,6 +41,11 @@ def configure_relationships():
         back_populates="employees",
         foreign_keys=[Employee.shuttle_route_id],
     )
+    Employee.office = db.relationship(
+        PickupLocation,
+        back_populates="office_employees",
+        foreign_keys=[Employee.office_location_id],
+    )
 
     # Shuttle <-> ShuttleRoute (1:N).
     Shuttle.routes = db.relationship(
@@ -64,6 +69,11 @@ def configure_relationships():
         Employee,
         back_populates="pickup_location",
         foreign_keys=[Employee.pickup_location_id],
+    )
+    PickupLocation.office_employees = db.relationship(
+        Employee,
+        back_populates="office",
+        foreign_keys=[Employee.office_location_id],
     )
     PickupLocation.route_stops = db.relationship(
         RouteStop,
@@ -137,6 +147,7 @@ def employee_load_options():
     return (
         joinedload(Employee.user),
         joinedload(Employee.pickup_location),
+        joinedload(Employee.office),
         joinedload(Employee.shuttle_route).joinedload(ShuttleRoute.shuttle),
         joinedload(Employee.shuttle_route).joinedload(ShuttleRoute.driver),
         joinedload(Employee.shuttle_route).joinedload(ShuttleRoute.pickup_location),

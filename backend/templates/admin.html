@@ -6,6 +6,9 @@
   <title>ShuttleScope · Administration Portal</title>
   {% include '_theme.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script defer src="{{ url_for('static', filename='employee_map.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='tabs.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='address_search.js') }}"></script>
   <script type="module" src="{{ url_for('static', filename='admin.js') }}"></script>
 </head>
 <body>
@@ -17,9 +20,8 @@
     <div class="band-inner">
       <div class="intro admin-intro">
         <div>
-
           <h1 id="admin-title">Administration portal</h1>
-          <p class="subtitle">Manage drivers, vehicles, schedules, and rider assignments.</p>
+          <p class="subtitle">Fleet, routes, and rider assignments</p>
         </div>
         <div class="refresh-block">
           <button id="admin-refresh" disabled class="button ghost-light" type="button">Refresh operations</button>
@@ -27,34 +29,35 @@
         </div>
       </div>
 
-      <nav class="admin-nav" aria-label="Admin portal sections">
-        <a href="#fleet-planning">Fleet planning</a>
-        <a href="#monitoring-heading">Monitoring</a>
-        <a href="#company-heading">Company</a>
-        <a href="#location-heading">Locations</a>
-        <a href="#route-heading">Routes</a>
-        <a href="#driver-heading">Drivers</a>
-        <a href="#employee-heading">Employees</a>
-      </nav>
-
       <section class="admin-metrics" aria-label="Operations summary">
         <a class="admin-metric" href="#location-heading">
           <span class="metric-label">Hubs</span>
           <strong id="metric-hubs">—</strong>
+          <small id="metric-hubs-note"></small>
         </a>
         <a class="admin-metric" href="#shuttle-heading">
           <span class="metric-label">Shuttles</span>
           <strong id="metric-shuttles">—</strong>
+          <small id="metric-shuttles-note"></small>
         </a>
         <a class="admin-metric" href="#route-heading">
           <span class="metric-label">Routes</span>
           <strong id="metric-routes">—</strong>
+          <small id="metric-routes-note"></small>
         </a>
         <a class="admin-metric" href="#employee-heading">
           <span class="metric-label">Employees</span>
           <strong id="metric-employees">—</strong>
         </a>
       </section>
+      <nav class="page-tabs admin-nav" aria-label="Admin portal sections" data-tabs>
+        <a href="#monitoring">Overview</a>
+        <a href="#fleet-planning">Fleet planning</a>
+        <a href="#fleet">Company &amp; vehicles</a>
+        <a href="#network">Hubs &amp; routes</a>
+        <a href="#drivers">Drivers</a>
+        <a href="#employees">Employees</a>
+      </nav>
     </div>
   </section>
 
@@ -66,17 +69,23 @@
         <fieldset id="fleet-inputs" disabled>
           <div class="fleet-fields">
             <label>Office destination<select id="fleet-destination" required></select></label>
+            <label>Number of shuttles<select id="fleet-shuttle-count" required></select></label>
             <label>Earliest shuttle pickup<input id="fleet-earliest" type="time" value="06:00" required></label>
             <label>Arrive at office by<input id="fleet-arrival" type="time" value="09:00" required></label>
             <label>Maximum walk to hub (minutes)<input id="fleet-walk" type="number" min="1" max="1440" value="30" required></label>
           </div>
           <div class="fleet-rosters">
             <fieldset><legend>Employee roster</legend>
-              <p class="small">Enter an earlier arrival time for any rider who needs one.</p>
+              <div class="roster-tools">
+                <input id="fleet-roster-search" type="search" placeholder="Filter by name or office" aria-label="Filter employee roster">
+                <button type="button" id="fleet-roster-all" class="button secondary compact">Select shown</button>
+                <button type="button" id="fleet-roster-none" class="button secondary compact">Clear shown</button>
+              </div>
+              <p class="small"><span id="fleet-roster-count"></span> · Optional earlier arrival per rider</p>
               <div class="fleet-list" id="fleet-roster"></div>
             </fieldset>
             <fieldset><legend>Available shuttles</legend>
-              <p class="small">Enter the seats available on each shuttle.</p>
+              <p class="small">Seats available per shuttle</p>
               <div class="fleet-list" id="fleet-vehicles"></div>
             </fieldset>
           </div>
@@ -90,32 +99,37 @@
         <h3>Plan comparison</h3>
         <p class="muted" id="fleet-estimates"></p>
         <div id="fleet-options"></div>
-        <p class="muted">Publishing replaces assignments for the selected employees. Those listed as unassigned lose their previous pickup and route.</p>
+        <p class="muted">Publishing overwrites assignments for the selected employees. Riders left unassigned lose their current route.</p>
         <button type="button" id="fleet-publish" class="button primary" disabled>Publish selected plan</button>
       </div>
     </div>
   </section>
 
-  <section class="band band-linen admin-section" aria-labelledby="monitoring-heading">
+  <section id="monitoring" class="band band-linen admin-section" aria-labelledby="monitoring-heading">
     <div class="band-inner">
 
       <div class="section-heading">
-        <div><h2 id="monitoring-heading" class="editorial-heading">Route &amp; fleet monitoring</h2></div>
+        <div><h2 id="monitoring-heading" class="editorial-heading">Route &amp; fleet monitoring</h2><p class="muted">Select a route to see its GPS report</p></div>
+        {% if demo_enabled %}
+        <div class="refresh-block">
+          <button id="simulate-gps" type="button" class="button secondary">Simulate GPS reports</button>
+          <p id="simulate-gps-status" role="status"></p>
+        </div>
+        {% endif %}
       </div>
       <div id="monitoring-grid" class="admin-list"><p class="empty">Loading monitoring snapshot…</p></div>
     </div>
   </section>
 
-  <section class="band band-parchment admin-section">
+  <section id="fleet" class="band band-parchment admin-section">
     <div class="band-inner admin-grid">
       <section class="admin-column" aria-labelledby="company-heading">
-
         <h2 id="company-heading" class="editorial-heading">Company destination</h2>
         <form id="company-form" class="admin-form" novalidate>
           <label for="company-name">Company name</label>
           <input id="company-name" type="text" required maxlength="255">
           <label for="company-address">Work address</label>
-          <input id="company-address" type="text" required maxlength="500">
+          <input id="company-address" type="text" required maxlength="500" data-address-search data-lat-target="company-lat" data-lng-target="company-lng">
           <div class="coordinate-fields">
             <div><label for="company-lat">Latitude (optional)</label><input id="company-lat" type="text" inputmode="decimal"></div>
             <div><label for="company-lng">Longitude (optional)</label><input id="company-lng" type="text" inputmode="decimal"></div>
@@ -126,8 +140,9 @@
       </section>
 
       <section class="admin-column admin-column-split" aria-labelledby="shuttle-heading">
-
         <h2 id="shuttle-heading" class="editorial-heading">Shuttle vehicles</h2>
+        <div id="shuttle-list" class="admin-list"></div>
+        <h3 class="form-heading">Add shuttle</h3>
         <form id="shuttle-form" class="admin-form" novalidate>
           <label for="shuttle-name">Vehicle name / label</label>
           <input id="shuttle-name" type="text" placeholder="Shuttle West-1">
@@ -140,16 +155,16 @@
           <p id="shuttle-status" class="field-error" role="status"></p>
           <button type="submit" class="button primary">Add shuttle</button>
         </form>
-        <div id="shuttle-list" class="admin-list"></div>
       </section>
     </div>
   </section>
 
-  <section class="band band-linen admin-section">
+  <section id="network" class="band band-linen admin-section">
     <div class="band-inner admin-grid">
       <section class="admin-column" aria-labelledby="location-heading">
-
         <h2 id="location-heading" class="editorial-heading">Pickup locations</h2>
+        <div id="location-list" class="admin-list"></div>
+        <h3 class="form-heading">Add pickup location</h3>
         <form id="location-form" class="admin-form" novalidate>
           <label for="location-type">Location type</label>
           <select id="location-type">
@@ -162,14 +177,15 @@
           <label for="location-address">Address</label>
           <input id="location-address" type="text" required>
           <div class="picker-block">
-            <label for="location-search-query">Find address on map (optional, OpenStreetMap)</label>
+            <label for="location-search-query">Find a place</label>
             <div class="inline-form">
-              <input id="location-search-query" type="search" placeholder="Search street, station, or city">
+              <input id="location-search-query" type="search" placeholder="Company, hub, station, or address" data-address-search>
               <button id="location-search-btn" disabled type="button" class="button secondary compact">Find on map</button>
             </div>
             <p id="location-search-status" class="small" role="status"></p>
             <p class="picker-instruction">Click the map to select the pickup location.</p>
             <div id="location-picker-map" data-browser-key="{{ config.GOOGLE_MAPS_BROWSER_API_KEY }}" data-map-id="{{ config.GOOGLE_MAPS_MAP_ID }}" class="picker-map" role="region" aria-label="Interactive map to pick pickup location coordinates"></div>
+            <div class="map-legend"><span><i class="legend-dot employee-dot" aria-hidden="true"></i><span id="picker-employee-count">Employee locations</span></span></div>
             <p id="location-picker-coords" class="picker-coords" role="status">No coordinates selected yet.</p>
           </div>
           <div class="coordinate-fields">
@@ -183,12 +199,12 @@
           <p id="location-form-status" class="field-error" role="status"></p>
           <button type="submit" class="button primary">Add pickup location</button>
         </form>
-        <div id="location-list" class="admin-list"></div>
       </section>
 
       <section class="admin-column admin-column-split" aria-labelledby="route-heading">
-
         <h2 id="route-heading" class="editorial-heading">Shuttle routes</h2>
+        <div id="route-list" class="admin-list"></div>
+        <h3 class="form-heading">Add route</h3>
         <form id="route-form" class="admin-form" novalidate>
           <label for="route-name">Route name</label>
           <input id="route-name" type="text" placeholder="Morning Express">
@@ -215,23 +231,21 @@
           <p id="route-status" class="field-error" role="status"></p>
           <button type="submit" class="button primary">Create route</button>
         </form>
-        <div id="route-list" class="admin-list"></div>
       </section>
     </div>
   </section>
 
-  <section class="band band-parchment admin-section" aria-labelledby="driver-heading">
+  <section id="drivers" class="band band-parchment admin-section" aria-labelledby="driver-heading">
     <div class="band-inner">
       <div class="section-heading">
         <div>
-
           <h2 id="driver-heading" class="editorial-heading">Shuttle drivers</h2>
         </div>
       </div>
+      <div id="driver-list" class="admin-list"></div>
       <div class="employee-create-panel">
         <div>
           <h3>Create driver account</h3>
-          <p class="muted">Create an account for a driver who shares shuttle GPS.</p>
         </div>
         <form id="driver-create-form" class="employee-create-form">
           <label for="driver-create-name">Full name
@@ -241,7 +255,7 @@
             <input id="driver-create-email" name="email" type="email" autocomplete="email" maxlength="254" required>
           </label>
           <label class="employee-create-wide" for="driver-create-address">Depot / base address
-            <input id="driver-create-address" name="address" type="text" autocomplete="street-address" maxlength="500" required placeholder="e.g. 200 Shuttle Yard Way, San Jose, CA">
+            <input id="driver-create-address" name="address" type="text" maxlength="500" required placeholder="e.g. 200 Shuttle Yard Way, San Jose, CA" data-address-search>
           </label>
           <label class="employee-create-wide" for="driver-create-password">Initial password
             <input id="driver-create-password" name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required>
@@ -250,26 +264,27 @@
           <button type="submit" class="button primary employee-create-wide">Create driver</button>
         </form>
       </div>
-      <div id="driver-list" class="admin-list"></div>
     </div>
   </section>
 
-  <section class="band band-stone admin-section" aria-labelledby="employee-heading">
+  <section id="employees" class="band band-stone admin-section" aria-labelledby="employee-heading">
     <div class="band-inner">
       <div class="section-heading">
         <div>
-
           <h2 id="employee-heading" class="editorial-heading">Employees &amp; assignments</h2>
         </div>
         <form id="employee-search-form" novalidate class="inline-form">
-          <input id="employee-search" type="search" placeholder="Search name, email, or address" aria-label="Search employees">
+          <select id="employee-office-filter" aria-label="Show employees by office"><option value="">All offices</option></select>
+          <select id="employee-shuttle-filter" aria-label="Show employees by shuttle"><option value="">All shuttles</option></select>
+          <input id="employee-search" type="search" placeholder="Search name or email" aria-label="Search employees">
           <button type="submit" class="button secondary compact">Search</button>
         </form>
       </div>
+      <div id="employee-list" class="admin-list"></div>
       <div class="employee-create-panel">
         <div>
           <h3>Create employee account</h3>
-          <p class="muted">Add an employee to the roster. The initial password must be at least 15 characters; share it securely.</p>
+          <p class="muted">Initial password must be at least 15 characters.</p>
         </div>
         <form id="employee-create-form" class="employee-create-form">
           <label for="employee-create-name">Full name
@@ -279,12 +294,15 @@
             <input id="employee-create-email" name="email" type="email" autocomplete="email" maxlength="254" required>
           </label>
           <label class="employee-create-wide" for="employee-create-address">Home address
-            <input id="employee-create-address" name="address" type="text" autocomplete="street-address" maxlength="500" required>
+            <input id="employee-create-address" name="address" type="text" maxlength="500" required data-address-search data-lat-target="employee-create-lat" data-lng-target="employee-create-lng">
           </label>
           <div class="coordinate-fields employee-create-wide">
             <div><label for="employee-create-lat">Latitude (optional)</label><input id="employee-create-lat" name="latitude" type="number" min="-90" max="90" step="any"></div>
             <div><label for="employee-create-lng">Longitude (optional)</label><input id="employee-create-lng" name="longitude" type="number" min="-180" max="180" step="any"></div>
           </div>
+          <label class="employee-create-wide" for="employee-create-office">Office
+            <select id="employee-create-office" name="office"><option value="">Company default</option></select>
+          </label>
           <label class="employee-create-wide" for="employee-create-password">Initial password
             <input id="employee-create-password" name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required>
           </label>
@@ -292,9 +310,15 @@
           <button type="submit" class="button primary employee-create-wide">Create employee</button>
         </form>
       </div>
-      <div id="employee-list" class="admin-list"></div>
     </div>
   </section>
+  <dialog id="route-report" class="report-drawer" aria-labelledby="report-title">
+    <header class="report-header">
+      <div><h2 id="report-title">GPS report</h2><p id="report-subtitle" class="muted"></p></div>
+      <button type="button" class="button secondary compact" data-close-report>Close</button>
+    </header>
+    <div id="report-body" class="report-body" aria-live="polite"></div>
+  </dialog>
 </main>
 
 <footer class="band band-forest site-footer">

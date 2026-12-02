@@ -114,44 +114,19 @@ test('offline submission preserves entered fields without sending a request', as
   assert.equal($('email').value, 'employee@example.com');
 });
 
-test('entrance shows the wordmark and offers two sign-in choices', (t) => {
+test('entrance shows the wordmark and both sign-in choices without scrolling', (t) => {
  const template = fs.readFileSync(path.join(root,'backend/templates/splash.html'),'utf8');
- const dom = new JSDOM(template.replace(/{{[\s\S]*?}}/g,''));
+ // Render the signed-out branch of the template.
+ const signedOut = template.replace(/{% if current_user %}[\s\S]*?{% else %}/, '').replace(/{%[\s\S]*?%}/g,'').replace(/{{[\s\S]*?}}/g,'');
+ const dom = new JSDOM(signedOut);
  t.after(() => dom.window.close());
  const document = dom.window.document;
  assert.equal(document.querySelector('h1').textContent,'ShuttleScope');
- assert.equal(document.querySelector('.entrance nav'),null);
  assert.ok(document.querySelector('#splash-title + .entrance-mission'));
- assert.equal(document.querySelector('.entrance-scroll').getAttribute('href'),'#sign-in');
- assert.deepEqual([...document.querySelectorAll('#sign-in nav a')].map(a => a.textContent), ['Employee sign in', 'Admin sign in']);
+ // Sign-in lives in the top bar, before the hero, so it is visible on load.
+ const header = document.querySelector('#splash-gate > header.entrance-nav');
+ assert.ok(header);
+ assert.deepEqual([...header.querySelectorAll('nav[aria-label="Choose your sign-in portal"] a')].map(a => a.textContent), ['Employee sign in', 'Admin sign in']);
+ assert.equal(document.querySelector('script'),null);
  assert.equal(document.querySelector('form'),null);
-});
-
-test('the entrance navigation is revealed only at the bottom', (t) => {
- const dom = new JSDOM('<body><header class="entrance-nav"></header></body>', {runScripts:'outside-only'});
- t.after(() => dom.window.close());
- const { window } = dom;
- const rootElement = window.document.documentElement;
- Object.defineProperties(rootElement, {
-   scrollHeight: { value: 1450 },
-   clientHeight: { value: 750 },
-   scrollTop: { value: 0, writable: true },
- });
- Object.defineProperty(window.document, 'scrollingElement', { value: rootElement });
- window.eval(fs.readFileSync(path.join(root,'backend/static/entrance.js'),'utf8'));
- const nav = window.document.querySelector('.entrance-nav');
- const scrollTo = (position) => {
-   rootElement.scrollTop = position;
-   window.dispatchEvent(new window.Event('scroll'));
- };
- assert.equal(nav.classList.contains('is-visible'),false);
- scrollTo(350);
- assert.equal(window.document.body.style.getPropertyValue('--entrance-progress'),'0.5000');
- assert.equal(nav.classList.contains('is-visible'),false);
- scrollTo(650);
- assert.equal(nav.classList.contains('is-visible'),false);
- scrollTo(700);
- assert.equal(nav.classList.contains('is-visible'),true);
- scrollTo(680);
- assert.equal(nav.classList.contains('is-visible'),false);
 });

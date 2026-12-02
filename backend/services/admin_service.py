@@ -175,7 +175,11 @@ def list_employees(search=None):
 
 # Create a new employee account.
 def create_employee(data):
+    office_id = _office_id(data.get("officeLocationId"))  # validate before the account exists
     user = _create_user_account(data, role="EMPLOYEE")
+    if office_id is not None:
+        employee_repository.get_or_create_employee(user.id).office_location_id = office_id
+        db.session.commit()
     return serialize_employee_user(
         user_repository.get_user_with_employee(user.id)
     )
@@ -275,6 +279,12 @@ def update_employee(user_id, data):
             raise Conflict("Reassign this driver's routes before deactivating the account.")
         user.is_active = active
 
+    if "officeLocationId" in data:
+        if user.role != "EMPLOYEE":
+            raise BadRequest("Only employees can be assigned an office.")
+        emp = employee_repository.get_or_create_employee(user.id)
+        emp.office_location_id = _office_id(data["officeLocationId"], current=emp.office_location_id)
+
     if "pickupLocationId" in data or "shuttleRouteId" in data:
         if user.role != "EMPLOYEE":
             raise BadRequest("Only employees can be assigned a pickup hub or shuttle route.")
@@ -296,8 +306,31 @@ def update_employee(user_id, data):
             shuttle_route_id=route_id if "shuttleRouteId" in data else emp.shuttle_route_id,
         )
 
+    if user.employee is not None:
+        _check_route_matches_office(user.employee)
     db.session.commit()
     return serialize_employee_user(user_repository.get_user_with_employee(user.id))
+
+
+def _office_id(raw, *, current=None):
+    """An employee's office is an active company campus; keeping a since-deactivated one is allowed."""
+    if raw is None:
+        return None
+    office_id = _parse_id(raw, "officeLocationId")
+    if office_id != current:
+        office = location_repository.get_location(office_id)
+        if office is None or not office.is_active or office.type != "COMPANY":
+            raise BadRequest("Office must be an active company campus.")
+    return office_id
+
+
+def _check_route_matches_office(emp):
+    """A rider cannot be on a route that ends at a different campus than their office."""
+    db.session.flush()
+    route = route_repository.get_route(emp.shuttle_route_id) if emp.shuttle_route_id else None
+    if (route is not None and emp.office_location_id is not None and route.destination_location_id is not None
+            and route.destination_location_id != emp.office_location_id):
+        raise BadRequest(f"{route.display_name} goes to a different office than this employee's.")
 
 
 # Permanently delete an employee user account by ID.
@@ -456,7 +489,7 @@ def delete_location(location_id):
     loc = location_repository.get_location(location_id)
     if loc is None:
         raise NotFound("Pickup location not found.")
-    if loc.origin_routes or loc.destination_routes or loc.employees or loc.route_stops:
+    if loc.origin_routes or loc.destination_routes or loc.employees or loc.office_employees or loc.route_stops:
         raise Conflict("Pickup location is referenced by routes or employees; deactivate it instead.")
     db.session.delete(loc)
     db.session.commit()

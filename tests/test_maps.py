@@ -169,6 +169,9 @@ class MapEndpointsTest(unittest.TestCase):
         self.update_tracking(
             "UPDATE route_stops SET pickup_location_id=2 WHERE id=11",
             "UPDATE route_stops SET arrival_time='07:37', departure_time='07:40' WHERE id=10",
+            # Riders only receive the shuttle on their own route.
+            "CREATE TABLE employees (id INTEGER, user_id INTEGER, shuttle_route_id INTEGER)",
+            "INSERT INTO employees VALUES (1, 1, 4)",
         )
         self.assertEqual(self.client.get("/api/map/shuttles").status_code, 401)
         self.sign_in()
@@ -274,8 +277,8 @@ class MapEndpointsTest(unittest.TestCase):
                 "ALTER TABLE shuttle_routes ADD COLUMN arrival_time TEXT DEFAULT '08:25:00'",
                 "ALTER TABLE shuttles ADD COLUMN capacity INTEGER DEFAULT 24",
                 "UPDATE shuttle_routes SET is_active = FALSE WHERE id = 5",
-                "CREATE TABLE employees (id INTEGER, shuttle_route_id INTEGER)",
-                "INSERT INTO employees VALUES (1,4)",
+                "CREATE TABLE employees (id INTEGER, user_id INTEGER, shuttle_route_id INTEGER)",
+                "INSERT INTO employees VALUES (1,1,4)",
             ):
                 connection.execute(text(statement))
         response = self.client.get("/api/map/network")
@@ -310,7 +313,7 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertIn(b'id="splash-gate"', splash_html)
         self.assertNotIn(b'public-browser-key', splash_html)
         self.assertNotIn(b'private-server-key', splash_html)
-        self.assertNotIn(b'id="directions-form"', splash_html)
+        self.assertNotIn(b'id="workspace"', splash_html)
 
         with self.client.session_transaction() as session:
             session["user_id"] = 1
@@ -318,4 +321,4 @@ class MapEndpointsTest(unittest.TestCase):
         html = self.client.get("/").data
         self.assertIn(b'public-browser-key', html)
         self.assertNotIn(b'private-server-key', html)
-        self.assertIn(b'id="directions-form"', html)
+        self.assertIn(b'id="workspace"', html)

@@ -27,3 +27,9 @@ class Employee(db.Model):
         db.ForeignKey("shuttle_routes.id"),
         nullable=True,
     )
+    # Company campus (COMPANY pickup location) the employee commutes to; None means the company default.
+    office_location_id = db.Column(
+        db.BigInteger().with_variant(db.Integer, "sqlite"),
+        db.ForeignKey("pickup_locations.id"),
+        nullable=True,
+    )

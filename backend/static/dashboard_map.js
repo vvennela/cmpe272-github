@@ -26,15 +26,15 @@
     plot.width = 800;
     plot.height = 480;
     plot.setAttribute('aria-hidden', 'true');
-    const ctx = plot.getContext('2d');
+    const canvas = plot.getContext('2d');
     function line(positions, stroke, dashed) {
       const coordinates = positions.map(project);
-      ctx.beginPath();
-      for (const [x, y] of coordinates) ctx.lineTo(x * 8, y * 4.8);
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3.5;
-      ctx.setLineDash(dashed ? [8, 6] : []);
-      ctx.stroke();
+      canvas.beginPath();
+      for (const [x, y] of coordinates) canvas.lineTo(x * 8, y * 4.8);
+      canvas.strokeStyle = stroke;
+      canvas.lineWidth = 3.5;
+      canvas.setLineDash(dashed ? [8, 6] : []);
+      canvas.stroke();
     }
     for (const route of state.routes) {
       const hub = hubs.find((item) => item.id === route.hubId);
@@ -70,10 +70,6 @@
     $('fit-map').disabled = true;
     $('retry-map').hidden = false;
     $('retry-map').disabled = false;
-    $('show-route').hidden = true;
-    if (directions.path) {
-      $('directions-map-status').textContent = 'The map is unavailable. Your travel instructions are still available below.';
-    }
     $('map').replaceChildren(text('p', 'Map unavailable', 'map-placeholder'));
   }
 
@@ -128,11 +124,18 @@
   }
 
   // Fit the map viewport around an array of {lat, lng} points.
+  // Never zoom past street level: fitting one point (or two that coincide) would otherwise jump to
+  // maximum zoom and show blurry, still-loading tiles.
+  const FIT_MAX_ZOOM = 15;
   function fitPoints(points) {
     if (!mapState.instance || !points.length) return;
+    const map = mapState.instance;
     const bounds = new mapState.maps.LatLngBounds();
     points.forEach((point) => bounds.extend(point));
-    mapState.instance.fitBounds(bounds, 40);
+    map.fitBounds(bounds, 40);
+    mapState.maps.event?.addListenerOnce?.(map, 'idle', () => {
+      if (map.getZoom() > FIT_MAX_ZOOM) map.setZoom(FIT_MAX_ZOOM);
+    });
   }
 
   // Return true when a shuttle has a visible live or stale GPS position.
@@ -143,6 +146,7 @@
   // Fit the map viewport to all visible hubs, shuttles, stops, and active paths.
   function fitMap() {
     fitPoints([
+      ...(mapState.employeeLayer?.points || []),
       ...state.hubs.map((hub) => hub.position),
       ...state.shuttles.filter(hasMarker).map((shuttle) => shuttle.position),
       ...state.routes.flatMap((route) => route.stops.map((stop) => stop.position)),
@@ -150,6 +154,46 @@
       ...(mapState.itineraryPath || []),
       ...(mapState.origin ? [mapState.origin] : []),
     ]);
+  }
+
+  const roadPaths = new Map();
+
+  function roadPath(route) {
+    if (!route.stops.length || route.stops.length > 26) return null;
+    const origin = state.hubs.find((hub) => hub.id === route.hubId)?.position;
+    const key = JSON.stringify([origin, ...route.stops.map((stop) => stop.position)]);
+    let entry = roadPaths.get(route.id);
+    if (entry?.key !== key) {
+      entry = { key, path: null, pending: false, retryAt: 0, delay: 10000 };
+      roadPaths.set(route.id, entry);
+    }
+    if (!entry.path && !entry.pending && Date.now() >= entry.retryAt) {
+      void loadRoadPath(route.id, entry);
+    }
+    return entry.path;
+  }
+
+  async function loadRoadPath(id, entry) {
+    entry.pending = true;
+    try {
+      const { path } = await ctx.request(`/api/map/routes/${encodeURIComponent(id)}/path`);
+      const points = path && mapState.maps.geometry.encoding.decodePath(path);
+      if (points?.length >= 2) entry.path = points;
+    } catch {
+      // Keep the stop-to-stop line while the provider is unavailable.
+    } finally {
+      entry.pending = false;
+    }
+    if (!entry.path) {
+      entry.retryAt = Date.now() + entry.delay;
+      entry.delay = Math.min(entry.delay * 2, 60000);
+    } else if (roadPaths.get(id) === entry && ctx.routesAtHub(state.selected).some((route) => route.id === id)) {
+      renderMap();
+    }
+  }
+
+  function refreshRoadPaths() {
+    if (mapState.instance) ctx.routesAtHub(state.selected).forEach(roadPath);
   }
 
   // Create a clickable AdvancedMarkerElement with custom DOM content.
@@ -164,7 +208,7 @@
     });
     marker.append(content);
     const handler = onClick || (() => {
-      mapState.info.setContent(text('span', marker.title));
+      mapState.info.setContent(text('span', marker.title, 'map-info'));
       mapState.info.open({ map: mapState.instance, anchor: marker });
     });
     marker.addEventListener('gmp-click', handler);
@@ -258,7 +302,15 @@
     ctx.routesAtHub(state.selected).forEach((route) => {
       const hub = state.hubs.find((item) => item.id === route.hubId);
       if (!hub) return;
-      mapState.overlays.push(new mapState.maps.Polyline({
+      const road = roadPath(route);
+      // The road path when we have it; straight dashed stop-to-stop segments until then.
+      mapState.overlays.push(new mapState.maps.Polyline(road ? {
+        map: mapState.instance,
+        path: road,
+        strokeColor: color('brand'),
+        strokeOpacity: 0.75,
+        strokeWeight: 4,
+      } : {
         map: mapState.instance,
         path: [hub.position, ...route.stops.map((stop) => stop.position)],
         strokeOpacity: 0,
@@ -336,18 +388,22 @@
           gestureHandling: 'cooperative',
           ...(maps.ColorScheme?.DARK ? { colorScheme: maps.ColorScheme.DARK } : {}),
         });
-        mapState.info = new maps.InfoWindow();
+        const employeeLabel = $('network-employee-count');
+        if (employeeLabel && typeof EmployeeMapLayer !== 'undefined') {
+          mapState.employeeLayer = new EmployeeMapLayer(mapState.instance, employeeLabel);
+          void mapState.employeeLayer.refresh().then(() => {
+            if (mapState.instance && !directions.path && !mapState.itineraryPath) fitMap();
+          });
+        }
+        // Compact label without Google's header/close bar; a click on the map dismisses it.
+        mapState.info = new maps.InfoWindow({ headerDisabled: true });
+        mapState.instance.addListener('click', () => mapState.info.close());
         renderMap();
         fitMap();
         $('fit-map').disabled = false;
         $('retry-map').hidden = true;
         $('map-status').textContent = '';
 
-        if (directions.path) {
-          $('show-route').hidden = false;
-          $('show-route').disabled = false;
-          $('directions-map-status').textContent = 'Your route is shown on the shuttle map above.';
-        }
         return mapState.instance;
       } catch (error) {
         mapState.instance = null;
@@ -361,27 +417,6 @@
     return result;
   }
 
-  // Attach Google Places address autocomplete to the dashboard address inputs when available.
-  async function initAddressAutocomplete() {
-    const key = document.querySelector('.directions-panel').dataset.browserKey;
-    if (!key) return;
-    try {
-      const maps = await loadGoogleMaps();
-      if (!maps.places?.Autocomplete) return;
-      for (const id of ['nearest-address', 'directions-origin']) {
-        const input = $(id);
-        if (!input) continue;
-        new maps.places.Autocomplete(input, {
-          types: ['address'],
-          componentRestrictions: { country: 'us' },
-          fields: ['formatted_address', 'geometry'],
-        });
-      }
-    } catch (_) {
-      // Native address entry and server geocoding remain available.
-    }
-  }
-
   Object.assign(ctx, {
     demoMap,
     loadGoogleMaps,
@@ -389,8 +424,8 @@
     fitMap,
     hasMarker,
     updateShuttleMarkers,
+    refreshRoadPaths,
     renderMap,
     initMap,
-    initAddressAutocomplete,
   });
 })();

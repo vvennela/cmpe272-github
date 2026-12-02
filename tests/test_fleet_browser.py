@@ -82,14 +82,16 @@ class FleetBrowserTest(unittest.TestCase):
         page.get_by_label("Email").fill(email)
         page.get_by_label("Password", exact=True).fill(self.password)
         page.locator("#account-submit").click()
-        page.locator("#hub-heading").wait_for(state="visible")
+        # Riders land on their commute dashboard and admins on the admin portal.
+        page.locator("#hub-heading, #admin-title").first.wait_for(state="visible")
         return page
 
     def test_admin_compares_and_publishes_then_employee_reads_personal_schedule(self):
         from playwright.sync_api import expect
 
         admin = self.sign_in("operator@example.com")
-        admin.get_by_role("link", name="Admin portal").click()
+        admin.get_by_role("link", name="Admin portal", exact=True).click()
+        admin.get_by_role("tab", name="Fleet planning").click()
         panel = admin.locator("#fleet-planning")
         panel.get_by_label("Off Shift", exact=True).uncheck()
         panel.get_by_label("Arrival deadline for West Rider").fill("08:35")
@@ -136,13 +138,53 @@ class FleetBrowserTest(unittest.TestCase):
         expect(assignment).to_contain_text(route["shuttleName"])
         expect(assignment).to_contain_text("Your pickup departure: " + pickup)
         expect(assignment).to_contain_text("Expected office arrival: " + arrival + " · South Campus")
-        expect(rider.get_by_role("link", name="Admin portal")).to_have_count(0)
+        expect(rider.get_by_role("link", name="Admin portal", exact=True)).to_have_count(0)
+
+    def test_admin_selects_shuttle_count_for_preview_and_publish(self):
+        from playwright.sync_api import expect
+
+        admin = self.sign_in("operator@example.com")
+        admin.get_by_role("link", name="Admin portal", exact=True).click()
+        admin.get_by_role("tab", name="Fleet planning").click()
+        panel = admin.locator("#fleet-planning")
+        count = panel.get_by_label("Number of shuttles")
+        checks = panel.locator("#fleet-vehicles input[type=checkbox]")
+        seats = panel.locator("#fleet-vehicles [data-value]")
+        expect(count).to_have_value("2")
+        count.select_option("1")
+        expect(checks.first).to_be_checked()
+        expect(seats.last).to_be_disabled()
+
+        checks.first.uncheck()
+        expect(count).to_have_value("")
+        checks.last.check()
+        expect(count).to_have_value("1")
+        vehicle_id = int(panel.locator("#fleet-vehicles .fleet-list-row").last.get_attribute("data-id"))
+        with admin.expect_response(lambda r: r.url.endswith("/fleet-plans/preview")) as preview:
+            panel.get_by_role("button", name="Compare fleet plans").click()
+        self.assertEqual(preview.value.status, 200)
+        self.assertEqual(preview.value.request.post_data_json["shuttleIds"], [vehicle_id])
+        expect(panel.locator("#fleet-results")).to_be_visible()
+        count.select_option("2")
+        expect(checks.first).to_be_checked()
+        expect(seats.first).to_be_enabled()
+        expect(panel.locator("#fleet-results")).to_be_hidden()
+        expect(panel.locator("#fleet-publish")).to_be_disabled()
+
+        count.select_option("1")
+        panel.get_by_role("button", name="Compare fleet plans").click()
+        panel.get_by_role("radio").first.check()
+        with admin.expect_response(lambda r: r.url.endswith("/fleet-plans/publish")) as published:
+            panel.get_by_role("button", name="Publish selected plan").click()
+        self.assertEqual(published.value.status, 200)
+        self.assertEqual(len(published.value.json()["routeIds"]), 1)
 
     def test_unserved_roster_cannot_publish_and_changes_invalidate_preview(self):
         from playwright.sync_api import expect
 
         admin = self.sign_in("operator@example.com")
-        admin.get_by_role("link", name="Admin portal").click()
+        admin.get_by_role("link", name="Admin portal", exact=True).click()
+        admin.get_by_role("tab", name="Fleet planning").click()
         panel = admin.locator("#fleet-planning")
         for name in ["West Rider", "East Rider", "No Coordinates", "Off Shift"]:
             panel.get_by_label(name, exact=True).uncheck()
@@ -164,7 +206,8 @@ class FleetBrowserTest(unittest.TestCase):
         from playwright.sync_api import expect
 
         admin = self.sign_in("operator@example.com")
-        admin.get_by_role("link", name="Admin portal").click()
+        admin.get_by_role("link", name="Admin portal", exact=True).click()
+        admin.get_by_role("tab", name="Company & vehicles").click()
         form = admin.locator("#shuttle-form")
         for label, value in [("Vehicle name / label", "Test Express"), ("Passenger capacity", "8"),
                              ("Latitude", "37.1"), ("Longitude", "-122.1")]:
@@ -174,6 +217,7 @@ class FleetBrowserTest(unittest.TestCase):
         vehicle = created.value.json()["shuttle"]["id"]
         expect(admin.locator("#shuttle-list")).to_contain_text("Test Express")
         driver_id = next(uid for uid, email in self.emails.items() if email == "test.driver@example.com")
+        admin.get_by_role("tab", name="Hubs & routes").click()
         location = admin.locator("#location-form")
         location.get_by_label("Location type").select_option("COMPANY")
         location.locator("#location-name").fill("Office Gate")
@@ -189,14 +233,17 @@ class FleetBrowserTest(unittest.TestCase):
         admin.locator("#route-origin").select_option(label="West Station (#1)")
         admin.locator("#route-form button[type=submit]").click()
         expect(admin.locator("#route-list")).to_contain_text("Office Express")
-        employee = admin.locator("#employee-list article").filter(has_text="west.rider@example.com")
-        employee.locator("select").nth(0).select_option(label="West Station")
-        employee.locator("select").nth(1).select_option(label="Office Express (07:30)")
+        admin.get_by_role("tab", name="Employees").click()
+        employee = admin.locator("#employee-list tbody tr:not(.group-row)").filter(has_text="west.rider@example.com")
+        employee.get_by_label("Pickup hub for West Rider").select_option(label="West Station")
+        employee.get_by_label("Shuttle route for West Rider").select_option(label="Office Express (07:30)")
         employee.get_by_role("button", name="Save assignment").click()
-        expect(employee).to_contain_text("Assigned hub: West Station")
+        expect(employee.get_by_label("Pickup hub for West Rider").locator("option:checked")).to_have_text("West Station")
         admin.context.close()
         rider = self.sign_in("west.rider@example.com")
         expect(rider.locator("#employee-assignment")).to_contain_text("Office Express")
+        rider.get_by_role("tab", name="My shuttle").click()
+        rider.get_by_text("Plan a multimodal trip").click()
         with rider.expect_response(lambda r: r.url.endswith("/api/commute/plan")) as planned:
             rider.locator("#plan-commute-btn").click()
         self.assertEqual(planned.value.status, 200)

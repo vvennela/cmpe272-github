@@ -30,11 +30,10 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 from werkzeug.serving import make_server
-from zoneinfo import ZoneInfo
 
 from backend.app import create_app
 from backend.database import db
-from backend.models import Company, PickupLocation, Shuttle, User
+from backend.models import Company, PickupLocation, Shuttle, ShuttleRoute, User
 from backend.repositories import route_repository
 from fleet_postgres import fleet_database
 
@@ -100,71 +99,11 @@ class BrowserJourney:
         self.assertAlmostEqual(nearest["distanceKm"] * 1000, separation_meters(nearest["origin"], nearest["hub"]["position"]), delta=20)
         expect(page.locator("#location-status")).to_contain_text(nearest["origin"]["formattedAddress"])
         expect(page.locator(".hub-card[aria-pressed=true]")).to_contain_text(hub)
-        expect(page.locator("#directions-destination")).to_contain_text(hub)
-        expect(page.get_by_label("Starting address")).to_have_value(nearest["origin"]["formattedAddress"])
-        next_day = datetime.now(ZoneInfo("America/Los_Angeles")).date() + timedelta(days=1)
-        while next_day.weekday() > 4:
-            next_day += timedelta(days=1)
-        departure = datetime.combine(next_day, time(9), ZoneInfo("America/Los_Angeles"))
-
-        for mode, (label, maps_mode) in MODES.items():
-            with self.subTest(mode=mode):
-                page.locator(f'input[name="travelMode"][value="{mode}"]').check()
-                expected = {"origin": {k: nearest["origin"][k] for k in ("lat", "lng")}, "travelMode": mode}
-                if mode == "TRANSIT":
-                    page.locator("#transit-departure").fill(departure.strftime("%Y-%m-%dT%H:%M"))
-                    expected["departureTime"] = departure.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-                path = f"/api/map/hubs/{nearest['hub']['id']}/directions"
-                with page.expect_response(lambda r: urlsplit(r.url).path == path) as result:
-                    page.get_by_role("button", name="Get directions", exact=True).click()
-                self.assertEqual(result.value.request.post_data_json, expected)
-                self.assertEqual(result.value.status, 200, result.value.text())
-                routes = result.value.json()["routes"]
-                self.assertTrue(routes, f"Provider returned no {mode} route")
-                route = routes[0]
-                seconds = float(route["duration"].removesuffix("s"))
-                self.assertGreater(seconds, 0)
-                self.assertGreater(route["distanceMeters"], 0)
-                self.assertTrue(route["polyline"]["encodedPolyline"])
-                steps = [step for leg in route["legs"] for step in leg["steps"]]
-                self.assertIn(mode, [step.get("travelMode") for step in steps])
-
-                results = page.locator("#directions-results")
-                expect(results.get_by_role("heading")).to_have_text(f"Your route to {hub}")
-                summary = results.locator(".directions-summary")
-                km = page.evaluate("m => new Intl.NumberFormat('en-US', {maximumFractionDigits: 2}).format(m / 1000)", route["distanceMeters"])
-                expect(summary).to_have_text(f"{math.ceil(seconds / 60)} min · {km} km · {label}")
-                link = urlsplit(results.get_by_role("link", name="Open trip in Google Maps").get_attribute("href"))
-                self.assertEqual(link.hostname, "www.google.com")
-                self.assertEqual(parse_qs(link.query)["travelmode"], [maps_mode])
-                self.assertEqual(parse_qs(link.query)["origin"], [nearest["origin"]["formattedAddress"]])
-                link_lat, link_lng = map(float, parse_qs(link.query)["destination"][0].split(","))
-                self.assertEqual({"lat": link_lat, "lng": link_lng}, nearest["hub"]["position"])
-                instructions = results.get_by_role("list", name="Travel instructions")
-                if mode == "TRANSIT":
-                    details = next(step["transitDetails"] for step in steps if step.get("travelMode") == "TRANSIT")
-                    stops = details["stopDetails"]
-                    expect(instructions).to_contain_text(stops["departureStop"]["name"])
-                    expect(instructions).to_contain_text(stops["arrivalStop"]["name"])
-                    for event in ("departureTime", "arrivalTime"):
-                        stamp = datetime.fromisoformat(stops[event].replace("Z", "+00:00")).astimezone(ZoneInfo("America/Los_Angeles"))
-                        expect(instructions).to_contain_text(stamp.strftime("%I:%M %p %Z").lstrip("0"))
-                    self.assertGreater(datetime.fromisoformat(stops["arrivalTime"].replace("Z", "+00:00")),
-                                       datetime.fromisoformat(stops["departureTime"].replace("Z", "+00:00")))
-                else:
-                    first_instruction = next(step["navigationInstruction"]["instructions"] for step in steps if step.get("navigationInstruction", {}).get("instructions"))
-                    expect(instructions).to_contain_text(first_instruction)
-                expect(page.locator("#directions-map-status")).to_contain_text("route is shown", timeout=18000)
-                # A usable polyline must start and end near the rider and the actual pickup hub.
-                endpoints = page.evaluate("""encoded => {
-                    const path = google.maps.geometry.encoding.decodePath(encoded);
-                    return [path[0], path.at(-1)].map(point => point.toJSON?.() || point);
-                }""", route["polyline"]["encodedPolyline"])
-                self.assertLess(separation_meters(endpoints[0], nearest["origin"]), 750)
-                self.assertLess(separation_meters(endpoints[1], nearest["hub"]["position"]), 750)
-                page.get_by_role("button", name="View route on map").click()
-                expect(page.locator("#map-heading")).to_be_focused()
-                expect(page.locator("#map")).to_be_visible()
+        # Turn-by-turn directions hand off to Google Maps for the selected hub.
+        link = urlsplit(page.get_by_role("link", name="Directions in Google Maps").get_attribute("href"))
+        self.assertEqual(link.hostname, "www.google.com")
+        lat, lng = map(float, parse_qs(link.query)["destination"][0].split(","))
+        self.assertEqual({"lat": lat, "lng": lng}, nearest["hub"]["position"])
 
 
 @unittest.skipUnless(find_spec("playwright"), "Install Playwright and Chromium")
@@ -195,7 +134,7 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
         script = Path(__file__).with_name("rider_maps_fixture.js").read_text()
         route.fulfill(content_type="text/javascript", body=script + "\nwindow[" + json.dumps(callback) + "]();")
 
-    def test_address_selection_and_four_travel_modes(self):
+    def test_address_selection_finds_nearest_hub(self):
         from playwright.sync_api import expect
 
         password = secrets.token_urlsafe(20)
@@ -207,6 +146,14 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
             ):
                 db.session.add(PickupLocation(name=name, address=name, type=kind, is_active=active,
                                               latitude=position["lat"], longitude=position["lng"]))
+            # Riders only see hubs an active route serves, so both open hubs get a route.
+            vehicle = Shuttle(capacity=12, latitude=HUB_POSITION["lat"], longitude=HUB_POSITION["lng"])
+            db.session.add(vehicle)
+            db.session.flush()
+            for index, hub in enumerate(db.session.scalars(db.select(PickupLocation).where(
+                    PickupLocation.is_active.is_(True), PickupLocation.type != "COMPANY"))):
+                db.session.add(ShuttleRoute(shuttle_id=vehicle.id, pickup_location_id=hub.id, route_type="SHUTTLE",
+                                            departure_time=time(6 + 2 * index), arrival_time=time(7 + 2 * index)))
             rider = User(name="Browser Rider", address=ADDRESS, email="browser-rider@example.com", role="EMPLOYEE")
             rider.set_password(password)
             db.session.add(rider)
@@ -245,15 +192,12 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
         self.page.goto(self.base + "/")
         expect(self.page.locator("#splash-gate")).to_be_visible()
         expect(self.page.locator("#workspace")).to_have_count(0)
-        self.page.get_by_role("link", name="Scroll down to sign in").click()
         self.page.get_by_role("link", name="Employee sign in").click()
         self.page.get_by_label("Email").fill("browser-rider@example.com")
         self.page.get_by_label("Password", exact=True).fill(password)
         self.page.locator("#account-submit").click()
         expect(self.page.locator("#workspace")).to_be_visible()
         self.check_rider_journey(self.page, ADDRESS, ORIGIN, HUB)
-        drawn = self.page.evaluate("window.testDirectionsPaths")
-        self.assertEqual(drawn, [fixture_route(mode)["polyline"]["encodedPolyline"] for mode in MODES])
 
     def test_signed_in_rider_sees_scheduled_bus_connection_then_provider_outage(self):
         from playwright.sync_api import expect
@@ -278,7 +222,7 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
                                               "longitude": office.longitude, "pickup_location_id": office.id}])
             db.session.commit()
 
-        def provider_schedule(host, path, body, fields, result_key):
+        def provider_schedule(host, path, body, fields, result_key, **_options):
             self.assertEqual(body["travelMode"], "TRANSIT")
             self.assertEqual(body["transitPreferences"]["allowedTravelModes"], ["BUS"])
             deadline = datetime.fromisoformat(body["arrivalTime"])
@@ -295,6 +239,8 @@ class IsolatedRiderBrowserTest(BrowserJourney, unittest.TestCase):
         page.get_by_label("Password", exact=True).fill(password)
         page.locator("#account-submit").click()
         page.wait_for_url(self.base + "/")
+        page.get_by_role("tab", name="My shuttle").click()
+        page.get_by_text("Plan a multimodal trip").click()
         for mode in ("WALK", "BART"):
             page.locator(f'input[name="commuteMode"][value="{mode}"]').uncheck()
 

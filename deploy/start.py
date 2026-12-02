@@ -17,6 +17,7 @@ with psycopg2.connect(os.environ["DATABASE_URL"]) as connection:
         cur.execute("SELECT plan_id FROM fleet_publications LIMIT 0")  # 004
         cur.execute("SELECT seat_limit FROM shuttle_routes LIMIT 0")  # 005
         cur.execute("SELECT tracking_route_id, last_stop_order FROM shuttles LIMIT 0")  # 006
+        cur.execute("SELECT office_location_id FROM employees LIMIT 0")  # 008
 connection.close()
 # Choose the PostgreSQL driver installed by the application for SQLAlchemy.
 scheme, separator, address = os.environ["DATABASE_URL"].partition("://")

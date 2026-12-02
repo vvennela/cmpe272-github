@@ -38,10 +38,28 @@
   --font-body: Geist, system-ui, sans-serif;
   --font-display: Baskervville, Georgia, serif;
   --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-brand: Baskervville, Georgia, serif;
 }
 
-/* Product pages use the same upright serif as the entrance wordmark. */
+/* Product pages: one sans family for UI, headings and data. The serif stays on the
+   splash page and the ShuttleScope wordmark only. */
 body:not(.entrance-body) {
-  --font-body: var(--font-display);
-  --font-data: var(--font-display);
+  --font-body: Geist, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-body);
+  --font-data: var(--font-body);
+  /* Hairline borders; depth comes from surface steps, not lines or shadows. */
+  --line: rgb(191 214 238 / .10);
+  --line-soft: rgb(191 214 238 / .06);
+  --line-strong: rgb(191 214 238 / .18);
+  font-variant-numeric: tabular-nums;
 }
+
+/* Class demo role switcher (rendered only when DEMO_MODE is on). */
+.demo-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; color: var(--muted); }
+.demo-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; font-family: var(--font-body); font-size: 12px; font-weight: 500; }
+.demo-switch-label { padding: 0 8px; color: var(--muted); }
+.demo-switch a { padding: 3px 11px; border-radius: 4px; color: var(--ink); text-decoration: none; }
+.demo-switch a:hover { background: var(--bg-row-active); }
+.demo-switch a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.demo-switch a[aria-current="true"] { background: var(--action); color: var(--action-ink); }
+.entrance-demo { margin-top: 12px; }

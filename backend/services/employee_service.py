@@ -2,7 +2,7 @@ from datetime import timedelta
 from math import ceil
 
 from sqlalchemy.exc import IntegrityError
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden, HTTPException, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 
 from backend.database import db
 from backend.repositories import (
@@ -12,7 +12,7 @@ from backend.repositories import (
     route_repository,
     user_repository,
 )
-from backend.services import google_maps
+from backend.services import google_maps, gps_report
 from backend.services.fleet_capacity import lock_fleet_writes, seat_summary
 from backend.services.geo import distance_km
 from backend.services.integrations.transit_adapter import estimate_segment
@@ -72,13 +72,16 @@ def get_employee_dashboard_state(user):
 
     # Map in-service routes by their starting hub so nearby hubs include schedules and seat counts.
     routes_by_hub = {}
+    served_hubs = set()  # same rule as the public map: hubs an in-service route starts or stops at
     for route in route_repository.list_routes(active_only=True):
         if _in_service(route):
             routes_by_hub.setdefault(route.pickup_location_id, []).append(_route_summary(route))
+            served_hubs.add(route.pickup_location_id)
+            served_hubs.update(stop.pickup_location_id for stop in route.stops if stop.pickup_location_id)
 
     nearby_hubs = []
     for loc in location_repository.list_locations(active_only=True):
-        if loc.type == "COMPANY":
+        if loc.type == "COMPANY" or loc.id not in served_hubs:
             continue
         pos = _coords(loc)
         nearby_hubs.append({
@@ -127,6 +130,11 @@ def get_employee_dashboard_state(user):
             "longitude": home["lng"] if home else None,
         },
         "company": serialize_company(company),
+        # The rider's own campus when assigned; otherwise the company address is their destination.
+        "office": ({"id": emp.office.id, "name": emp.office.name, "address": emp.office.address}
+                   if emp and emp.office else None),
+        # Closest in-service hub to the saved home address (None until home has coordinates).
+        "nearestHub": nearby_hubs[0] if home and nearby_hubs else None,
         "assignedHub": assigned_hub,
         "assignedRoute": assigned_route,
         "nearbyHubs": nearby_hubs,
@@ -245,3 +253,26 @@ def update_profile(user, data):
     if geocode_warning:
         payload["warning"] = geocode_warning
     return payload
+
+
+def my_shuttle(user, now):
+    """The rider's own shuttle: where it is, how far along its trip, and when it reaches their stop."""
+    emp = employee_repository.get_employee_by_user_id(user.id)
+    route = emp.shuttle_route if emp else None
+    if route is None:
+        return {"assigned": False}
+    hub_id = emp.pickup_location_id
+    hub_name = emp.pickup_location.name if emp.pickup_location else None
+    scheduled = _pickup_time(route, hub_id)
+    report = gps_report.route_report(route.id, now)
+    for stop in report["stops"]:
+        stop["yours"] = stop["hubId"] == hub_id
+    pickup = {"name": hub_name, "scheduled": scheduled.strftime("%H:%M") if scheduled else None,
+              "status": None, "arrivalAt": None}
+    if hub_id is not None and report["status"] == "live":
+        try:
+            eta = get_pickup_eta(route.id, hub_id, now)  # releases the session; nothing ORM is used after
+            pickup.update(status=eta["status"], arrivalAt=eta["arrivalAt"])
+        except NotFound:
+            pass
+    return {"assigned": True, **report, "pickup": pickup}

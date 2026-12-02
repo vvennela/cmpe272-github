@@ -33,6 +33,10 @@ services:
       - path: .env.local
         required: false
 
+    environment:
+      # Local only: /demo signs in as demo rider/admin/driver without passwords.
+      DEMO_ACCESS: "true"
+
     ports:
       - "127.0.0.1:5272:5000"
     

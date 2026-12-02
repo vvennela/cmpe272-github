@@ -55,266 +55,442 @@ import { initFleetPlanner } from "./fleet_planner.js";
     if (previous) select.value = previous;
   }
 
-  // --- Operations monitoring & CRUD list renderers ---
-  // Render live route monitoring cards showing shuttle position, driver, and seat occupancy.
-  function renderMonitoring() {
-    const container = $('monitoring-grid');
+  // --- Operations tables ---
+  const PAGE_SIZE = 50;
+  const pageLimits = { employees: PAGE_SIZE, drivers: PAGE_SIZE };
+  const LOCATION_TYPES = { COMPANY: 'Company campus', BART: 'BART station', BUS_STOP: 'Bus stop' };
+  const timeFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+  const lastSeen = (iso) => (iso ? timeFormat.format(new Date(iso)) : 'No reports');
+
+  function status(active) {
+    return el('span', active ? 'Active' : 'Inactive', `status ${active ? 'status-on' : 'status-off'}`);
+  }
+
+  // A primary line with an optional muted second line, for name/email or name/address cells.
+  function stacked(primary, secondary) {
+    const cell = el('div', null, 'cell-stack');
+    cell.append(el('span', primary, 'cell-primary'));
+    if (secondary) cell.append(el('span', secondary, 'cell-secondary'));
+    return cell;
+  }
+
+  function actionButton(label, onClick, extraClass = '') {
+    const button = el('button', label, `button secondary compact ${extraClass}`.trim());
+    button.type = 'button';
+    button.addEventListener('click', () => onClick(button));
+    return button;
+  }
+
+  function actionGroup(...nodes) {
+    const group = el('div', null, 'row-actions');
+    group.append(...nodes);
+    return group;
+  }
+
+  /** Render rows into a data table. Each row is an array of cell values (text or nodes). */
+  function renderTable(container, { columns, rows, empty, numeric = [], limitKey, groups }) {
     container.replaceChildren();
-    if (!state.routes.length) {
-      container.append(el('p', 'No shuttle routes configured yet.', 'empty'));
+    if (!rows.length) {
+      container.append(el('p', empty, 'empty'));
       return;
     }
-    state.routes.forEach((route) => {
-      const card = el('article', null, 'admin-card');
-      const shuttle = state.shuttles.find((s) => s.id === route.shuttleId);
-      const status = route.isActive ? 'Active' : 'Inactive';
-      card.append(
-        el('strong', `${route.name} (${status})`),
-        el('p', `Shuttle: ${route.shuttleName || route.shuttleId} · Driver: ${route.driverName || 'Unassigned'}`, 'muted'),
-        el('p', `Schedule: ${route.departureTime} → ${route.arrivalTime} · Origin: ${route.pickupLocationName || route.pickupLocationId}${route.destinationLocationName ? ` → ${route.destinationLocationName}` : ''}`, 'muted'),
-        el('p', `Capacity: ${route.capacity} · Assigned riders: ${route.assignedRiders} · Available seats: ${route.availableSeats}`, 'muted'),
-        el('p', shuttle ? `Position: ${shuttle.latitude.toFixed(4)}, ${shuttle.longitude.toFixed(4)} · Updated: ${shuttle.lastUpdatedAt || 'Never'}` : 'Position unavailable', 'muted'),
+    const limit = limitKey ? pageLimits[limitKey] : rows.length;
+    const wrap = el('div', null, 'table-wrap');
+    const table = el('table', null, 'data-table');
+    const head = el('thead');
+    const headRow = el('tr');
+    columns.forEach((name, index) => {
+      const th = el('th', name);
+      th.scope = 'col';
+      if (numeric.includes(index)) th.className = 'num';
+      headRow.append(th);
+    });
+    head.append(headRow);
+    const body = el('tbody');
+    // Optional grouping: `groups[i]` labels row i; rows must already be sorted by group.
+    const groupSizes = new Map();
+    groups?.forEach((label) => groupSizes.set(label, (groupSizes.get(label) || 0) + 1));
+    rows.slice(0, limit).forEach((cells, index) => {
+      if (groups && groups[index] !== groups[index - 1]) {
+        const header = el('tr', null, 'group-row');
+        const th = el('th', null);
+        th.colSpan = columns.length;
+        th.scope = 'rowgroup';
+        th.append(el('span', groups[index]), el('span', `${groupSizes.get(groups[index]).toLocaleString()} riders`, 'cell-secondary'));
+        header.append(th);
+        body.append(header);
+      }
+      const tr = el('tr');
+      cells.forEach((value, index) => {
+        const td = el('td', null, numeric.includes(index) ? 'num' : '');
+        if (value instanceof Node) td.append(value); else td.textContent = value ?? '—';
+        tr.append(td);
+      });
+      body.append(tr);
+    });
+    table.append(head, body);
+    wrap.append(table);
+    container.append(wrap);
+    if (rows.length > limit) {
+      const footer = el('div', null, 'table-footer');
+      footer.append(
+        el('span', `Showing ${limit.toLocaleString()} of ${rows.length.toLocaleString()}`, 'cell-secondary'),
+        actionButton('Show more', () => { pageLimits[limitKey] += PAGE_SIZE; render[limitKey](); }),
       );
-      container.append(card);
+      container.append(footer);
+    }
+  }
+
+  // Show an API error under the row that caused it.
+  function rowError(button, message) {
+    const cell = button.closest('td');
+    cell.querySelector('.row-error')?.remove();
+    const note = el('p', message, 'field-error row-error');
+    note.setAttribute('role', 'status');
+    cell.append(note);
+  }
+
+  async function confirmedDelete(button, prompt, url) {
+    if (!window.confirm(prompt)) return;
+    button.disabled = true;
+    try {
+      await api(url, { method: 'DELETE' });
+      await loadAll();
+    } catch (err) {
+      rowError(button, err.message);
+      button.disabled = false;
+    }
+  }
+
+  function shuttleFor(route) {
+    return state.shuttles.find((shuttle) => shuttle.id === route.shuttleId);
+  }
+
+  // A route runs only while both it and its vehicle are active.
+  function inService(route) {
+    return route.isActive && shuttleFor(route)?.isActive !== false;
+  }
+
+  function serviceStatus(route) {
+    if (!route.isActive) return el('span', 'Off', 'status status-off');
+    if (!inService(route)) return el('span', 'Shuttle off', 'status status-warn');
+    return el('span', 'In service', 'status status-on');
+  }
+
+  function renderMonitoring() {
+    renderTable($('monitoring-grid'), {
+      columns: ['Route', 'Status', 'Shuttle', 'Driver', 'Departs', 'Arrives', 'Riders', 'Last GPS report', ''],
+      numeric: [4, 5, 6],
+      empty: 'No routes yet. Add one under Hubs & routes.',
+      rows: state.routes.map((route) => {
+        const path = [route.pickupLocationName, route.destinationLocationName].filter(Boolean).join(' → ');
+        const name = stacked(route.name, path);
+        const open = el('button', null, 'link-button');
+        open.type = 'button';
+        open.setAttribute('aria-label', `GPS report for ${route.name}`);
+        open.append(name);
+        open.addEventListener('click', () => void openReport(route.id));
+        return [
+          open, serviceStatus(route), route.shuttleName, route.driverName || 'Unassigned',
+          route.departureTime, route.arrivalTime, `${route.assignedRiders} / ${route.capacity}`,
+          lastSeen(shuttleFor(route)?.lastUpdatedAt),
+          actionGroup(
+            actionButton(route.isActive ? 'Take off service' : 'Put in service', (button) => void runCardAction(button, $('admin-status'), () =>
+              api(`/api/admin/routes/${route.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !route.isActive }) }))),
+          ),
+        ];
+      }),
     });
   }
 
-  // Render shuttle fleet cards with manual GPS update and delete controls.
   function renderShuttles() {
-    const list = $('shuttle-list');
-    list.replaceChildren();
-    if (!state.shuttles.length) {
-      list.append(el('p', 'No shuttles registered.', 'empty'));
-      return;
-    }
-    state.shuttles.forEach((shuttle) => {
-      const card = el('article', null, 'admin-card');
-      card.append(
-        el('strong', `${shuttle.name} (Capacity: ${shuttle.capacity}) · ${shuttle.isActive ? 'Active' : 'Inactive'}`),
-        el('p', `Position: ${shuttle.latitude.toFixed(4)}, ${shuttle.longitude.toFixed(4)} · Last update: ${shuttle.lastUpdatedAt || 'Not recorded'}`, 'muted'),
-      );
-      const actions = el('div', null, 'admin-actions');
-      const posBtn = el('button', 'Update position', 'button secondary compact');
-      posBtn.type = 'button';
-      posBtn.addEventListener('click', () => {
-        const lat = window.prompt('New latitude:', String(shuttle.latitude));
-        const lng = window.prompt('New longitude:', String(shuttle.longitude));
-        if (lat === null || lng === null) return;
-        void runCardAction(posBtn, $('shuttle-status'), () =>
-          api(`/api/admin/shuttles/${shuttle.id}/position`, { method: 'POST', body: JSON.stringify({ latitude: lat, longitude: lng }) }));
-      });
-      // Shuttles with routes cannot be deleted, so deactivation must be reachable here.
-      const toggleBtn = el('button', shuttle.isActive ? 'Deactivate' : 'Activate', 'button secondary compact');
-      toggleBtn.type = 'button';
-      toggleBtn.addEventListener('click', () => {
-        void runCardAction(toggleBtn, $('shuttle-status'), () =>
-          api(`/api/admin/shuttles/${shuttle.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !shuttle.isActive }) }));
-      });
-      const delBtn = el('button', 'Delete', 'button secondary compact');
-      delBtn.type = 'button';
-      delBtn.addEventListener('click', () => {
-        void runCardAction(delBtn, $('shuttle-status'), () =>
-          api(`/api/admin/shuttles/${shuttle.id}`, { method: 'DELETE' }));
-      });
-      actions.append(posBtn, toggleBtn, delBtn);
-      card.append(actions);
-      list.append(card);
+    renderTable($('shuttle-list'), {
+      columns: ['Shuttle', 'Seats', 'Status', 'Last GPS report', ''],
+      numeric: [1],
+      empty: 'No shuttles yet.',
+      rows: state.shuttles.map((shuttle) => [
+        shuttle.name, shuttle.capacity, status(shuttle.isActive), lastSeen(shuttle.lastUpdatedAt),
+        actionGroup(
+          actionButton('Set position', (button) => {
+            const lat = window.prompt('Latitude', String(shuttle.latitude));
+            const lng = lat === null ? null : window.prompt('Longitude', String(shuttle.longitude));
+            if (lat === null || lng === null) return;
+            void runCardAction(button, $('shuttle-status'), () =>
+              api(`/api/admin/shuttles/${shuttle.id}/position`, { method: 'POST', body: JSON.stringify({ latitude: lat, longitude: lng }) }));
+          }),
+          // Shuttles with routes cannot be deleted, so deactivation must be reachable here.
+          actionButton(shuttle.isActive ? 'Deactivate' : 'Activate', (button) => void runCardAction(button, $('shuttle-status'), () =>
+            api(`/api/admin/shuttles/${shuttle.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !shuttle.isActive }) }))),
+          actionButton('Delete', (button) => void runCardAction(button, $('shuttle-status'), () =>
+            api(`/api/admin/shuttles/${shuttle.id}`, { method: 'DELETE' })), 'danger'),
+        ),
+      ]),
     });
   }
 
-  // Render pickup/destination location cards with active toggle and delete controls.
   function renderLocations() {
-    const list = $('location-list');
-    list.replaceChildren();
-    if (!state.locations.length) {
-      list.append(el('p', 'No pickup locations configured.', 'empty'));
-      return;
-    }
-    state.locations.forEach((loc) => {
-      const card = el('article', null, 'admin-card');
-      card.append(
-        el('strong', `[#${loc.id}] ${loc.name} (${loc.type}) · ${loc.isActive ? 'Active' : 'Inactive'}`),
-        el('p', `${loc.address} (${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)})`, 'muted'),
-      );
-      const actions = el('div', null, 'admin-actions');
-      const toggleBtn = el('button', loc.isActive ? 'Deactivate' : 'Activate', 'button secondary compact');
-      toggleBtn.type = 'button';
-      toggleBtn.addEventListener('click', () => {
-        void runCardAction(toggleBtn, $('location-form-status'), () =>
-          api(`/api/admin/locations/${loc.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !loc.isActive }) }));
-      });
-      const delBtn = el('button', 'Delete', 'button secondary compact');
-      delBtn.type = 'button';
-      delBtn.addEventListener('click', () => {
-        void runCardAction(delBtn, $('location-form-status'), () =>
-          api(`/api/admin/locations/${loc.id}`, { method: 'DELETE' }));
-      });
-      actions.append(toggleBtn, delBtn);
-      card.append(actions);
-      list.append(card);
+    renderTable($('location-list'), {
+      columns: ['ID', 'Location', 'Type', 'Status', ''],
+      numeric: [0],
+      empty: 'No pickup locations yet.',
+      rows: state.locations.map((loc) => [
+        loc.id, stacked(loc.name, loc.address), LOCATION_TYPES[loc.type] || loc.type, status(loc.isActive),
+        actionGroup(
+          actionButton(loc.isActive ? 'Deactivate' : 'Activate', (button) => void runCardAction(button, $('location-form-status'), () =>
+            api(`/api/admin/locations/${loc.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !loc.isActive }) }))),
+          actionButton('Delete', (button) => void runCardAction(button, $('location-form-status'), () =>
+            api(`/api/admin/locations/${loc.id}`, { method: 'DELETE' })), 'danger'),
+        ),
+      ]),
     });
   }
 
-  // Render shuttle route cards with stop chains, driver assignment, active toggle, and delete controls.
   function renderRoutes() {
-    const list = $('route-list');
-    list.replaceChildren();
-    if (!state.routes.length) {
-      list.append(el('p', 'No shuttle routes created.', 'empty'));
-      return;
-    }
-    state.routes.forEach((route) => {
-      const card = el('article', null, 'admin-card');
-      const stopSummary = route.stops.length ? ` · Stops: ${route.stops.map((s) => s.name).join(' → ')}` : '';
-      card.append(
-        el('strong', `${route.name} (${route.routeType}) · ${route.departureTime}–${route.arrivalTime}`),
-        el('p', `Hub: ${route.pickupLocationName || route.pickupLocationId}${route.destinationLocationName ? ` → ${route.destinationLocationName}` : ''}${stopSummary}`, 'muted'),
-        el('p', `Driver: ${route.driverName || 'Unassigned'} · Riders: ${route.assignedRiders}/${route.capacity}`, 'muted'),
-      );
-      const actions = el('div', null, 'admin-actions');
-      const toggleBtn = el('button', route.isActive ? 'Deactivate' : 'Activate', 'button secondary compact');
-      toggleBtn.type = 'button';
-      toggleBtn.addEventListener('click', () => {
-        void runCardAction(toggleBtn, $('route-status'), () =>
-          api(`/api/admin/routes/${route.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !route.isActive }) }));
-      });
-      const delBtn = el('button', 'Delete', 'button secondary compact');
-      delBtn.type = 'button';
-      delBtn.addEventListener('click', () => {
-        void runCardAction(delBtn, $('route-status'), () =>
-          api(`/api/admin/routes/${route.id}`, { method: 'DELETE' }));
-      });
-      actions.append(toggleBtn, delBtn);
-      card.append(actions);
-      list.append(card);
+    renderTable($('route-list'), {
+      columns: ['Route', 'Schedule', 'Driver', 'Riders', 'Status', ''],
+      numeric: [3],
+      empty: 'No routes yet.',
+      rows: state.routes.map((route) => {
+        const path = [route.pickupLocationName, ...route.stops.map((stop) => stop.name)].filter(Boolean).join(' → ');
+        return [
+          stacked(route.name, path), `${route.departureTime}–${route.arrivalTime}`, route.driverName || 'Unassigned',
+          `${route.assignedRiders} / ${route.capacity}`, status(route.isActive),
+          actionGroup(
+            actionButton(route.isActive ? 'Deactivate' : 'Activate', (button) => void runCardAction(button, $('route-status'), () =>
+              api(`/api/admin/routes/${route.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !route.isActive }) }))),
+            actionButton('Delete', (button) => void runCardAction(button, $('route-status'), () =>
+              api(`/api/admin/routes/${route.id}`, { method: 'DELETE' })), 'danger'),
+          ),
+        ];
+      }),
     });
   }
 
-  // Render employee cards with hub/route assignment dropdowns, activation toggle, and delete controls.
-  function renderEmployees() {
-    const list = $('employee-list');
-    list.replaceChildren();
-    if (!state.employees.length) {
-      list.append(el('p', 'No matching employees found.', 'empty'));
-      return;
-    }
+  // Employees are grouped by the shuttle that carries them; unassigned riders come last.
+  const UNASSIGNED = 'No shuttle assigned';
+  function shuttleGroup(emp) {
+    const route = state.routes.find((item) => item.id === emp.shuttleRouteId);
+    return route?.shuttleName || UNASSIGNED;
+  }
+
+  // The shuttle dropdown narrows the table to one shuttle's riders (or unassigned employees).
+  function renderShuttleFilter() {
+    const select = $('employee-shuttle-filter');
+    if (!select) return;
+    const counts = new Map();
+    state.employees.forEach((emp) => counts.set(shuttleGroup(emp), (counts.get(shuttleGroup(emp)) || 0) + 1));
+    const groups = [...counts.keys()].sort((a, b) => (a === UNASSIGNED) - (b === UNASSIGNED) || a.localeCompare(b, undefined, { numeric: true }));
+    const previous = select.value;
+    select.replaceChildren(el('option', `All shuttles (${state.employees.length.toLocaleString()})`));
+    select.firstElementChild.value = '';
+    groups.forEach((group) => {
+      const option = el('option', `${group} (${counts.get(group).toLocaleString()})`);
+      option.value = group;
+      select.append(option);
+    });
+    select.value = counts.has(previous) ? previous : '';
+  }
+
+  // Company campuses are COMPANY locations; employees without one use the company default.
+  const NO_OFFICE = 'none';
+  const offices = () => state.locations.filter((loc) => loc.type === 'COMPANY');
+
+  function officeOptions(select, current, emptyLabel) {
+    populateSelect(select, offices().filter((loc) => loc.isActive || loc.id === current),
+      (loc) => (loc.isActive ? loc.name : `${loc.name} (inactive)`), emptyLabel);
+    if (current) select.value = String(current);
+  }
+
+  function renderOfficeFilter() {
+    const select = $('employee-office-filter');
+    if (!select) return;
+    const previous = select.value;
+    const counts = new Map();
     state.employees.forEach((emp) => {
-      const card = el('article', null, 'admin-card');
-      card.append(
-        el('strong', `${emp.name} (${emp.email || 'no email'}) · ${emp.isActive ? 'Active' : 'Inactive'}`),
-        el('p', `Home: ${emp.address}`, 'muted'),
-        el('p', `Assigned hub: ${emp.pickupLocationName || 'None'} · Route: ${emp.shuttleRouteName || 'None'}`, 'muted'),
-      );
-      const row = el('div', null, 'admin-actions');
-      // Keep a current assignment selectable after its hub or route is deactivated;
-      // otherwise saving the other field would silently clear it.
-      const hubSelect = document.createElement('select');
-      hubSelect.setAttribute('aria-label', `Pickup hub for ${emp.name}`);
-      populateSelect(hubSelect, state.locations.filter((l) => l.isActive || l.id === emp.pickupLocationId),
-        (l) => (l.isActive ? l.name : `${l.name} (inactive)`), 'No hub');
-      if (emp.pickupLocationId) hubSelect.value = String(emp.pickupLocationId);
+      const key = emp.officeLocationId ? String(emp.officeLocationId) : NO_OFFICE;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    select.replaceChildren(el('option', `All offices (${state.employees.length.toLocaleString()})`));
+    select.firstElementChild.value = '';
+    offices().forEach((office) => {
+      const option = el('option', `${office.name} (${(counts.get(String(office.id)) || 0).toLocaleString()})`);
+      option.value = String(office.id);
+      select.append(option);
+    });
+    const unassigned = el('option', `No office (${(counts.get(NO_OFFICE) || 0).toLocaleString()})`);
+    unassigned.value = NO_OFFICE;
+    select.append(unassigned);
+    select.value = [...select.options].some((option) => option.value === previous) ? previous : '';
+    officeOptions($('employee-create-office'), null, 'Company default');
+  }
 
-      const routeSelect = document.createElement('select');
-      routeSelect.setAttribute('aria-label', `Shuttle route for ${emp.name}`);
-      populateSelect(routeSelect, state.routes.filter((r) => r.isActive || r.id === emp.shuttleRouteId),
-        (r) => `${r.name} (${r.departureTime})${r.isActive ? '' : ' (inactive)'}`, 'No route');
-      if (emp.shuttleRouteId) routeSelect.value = String(emp.shuttleRouteId);
+  function renderEmployees() {
+    const filter = $('employee-shuttle-filter')?.value || '';
+    const officeFilter = $('employee-office-filter')?.value || '';
+    const matchesOffice = (emp) => !officeFilter
+      || (officeFilter === NO_OFFICE ? !emp.officeLocationId : String(emp.officeLocationId) === officeFilter);
+    const employees = state.employees.filter((emp) => (!filter || shuttleGroup(emp) === filter) && matchesOffice(emp)).sort((a, b) => {
+      const [ga, gb] = [shuttleGroup(a), shuttleGroup(b)];
+      if (ga !== gb) return ga === UNASSIGNED ? 1 : gb === UNASSIGNED ? -1 : ga.localeCompare(gb, undefined, { numeric: true });
+      return a.name.localeCompare(b.name);
+    });
+    renderTable($('employee-list'), {
+      columns: ['Employee', 'Status', 'Office', 'Pickup hub', 'Route', ''],
+      empty: 'No matching employees found.',
+      limitKey: 'employees',
+      groups: employees.map(shuttleGroup),
+      rows: employees.map((emp) => {
+        // Keep a current assignment selectable after its hub or route is deactivated;
+        // otherwise saving the other field would silently clear it.
+        const hubSelect = document.createElement('select');
+        hubSelect.setAttribute('aria-label', `Pickup hub for ${emp.name}`);
+        populateSelect(hubSelect, state.locations.filter((l) => l.isActive || l.id === emp.pickupLocationId),
+          (l) => (l.isActive ? l.name : `${l.name} (inactive)`), 'No hub');
+        if (emp.pickupLocationId) hubSelect.value = String(emp.pickupLocationId);
 
-      const saveBtn = el('button', 'Save assignment', 'button secondary compact');
-      saveBtn.type = 'button';
-      saveBtn.addEventListener('click', () => {
-        void runCardAction(saveBtn, $('admin-status'), () =>
+        const routeSelect = document.createElement('select');
+        routeSelect.setAttribute('aria-label', `Shuttle route for ${emp.name}`);
+        populateSelect(routeSelect, state.routes.filter((r) => r.isActive || r.id === emp.shuttleRouteId),
+          (r) => `${r.name} (${r.departureTime})${r.isActive ? '' : ' (inactive)'}`, 'No route');
+        if (emp.shuttleRouteId) routeSelect.value = String(emp.shuttleRouteId);
+
+        const officeSelect = document.createElement('select');
+        officeSelect.setAttribute('aria-label', `Office for ${emp.name}`);
+        officeOptions(officeSelect, emp.officeLocationId, 'Company default');
+
+        const save = actionButton('Save assignment', (button) => void runCardAction(button, $('admin-status'), () =>
           api(`/api/admin/employees/${emp.userId}`, {
             method: 'PATCH',
             body: JSON.stringify({
+              officeLocationId: officeSelect.value ? Number(officeSelect.value) : null,
               pickupLocationId: hubSelect.value ? Number(hubSelect.value) : null,
               shuttleRouteId: routeSelect.value ? Number(routeSelect.value) : null,
             }),
-          }));
-      });
-
-      const activeBtn = el('button', emp.isActive ? 'Deactivate' : 'Reactivate', 'button secondary compact');
-      activeBtn.type = 'button';
-      activeBtn.addEventListener('click', () => {
-        void runCardAction(activeBtn, $('admin-status'), () =>
-          api(`/api/admin/employees/${emp.userId}`, { method: 'PATCH', body: JSON.stringify({ isActive: !emp.isActive }) }));
-      });
-
-      const deleteBtn = el('button', 'Delete', 'button secondary compact employee-delete');
-      deleteBtn.type = 'button';
-      deleteBtn.setAttribute('aria-label', `Delete employee ${emp.name}`);
-      deleteBtn.addEventListener('click', async () => {
-        if (!window.confirm(`Permanently delete ${emp.name}'s employee account? This cannot be undone.`)) return;
-        deleteBtn.disabled = true;
-        try {
-          await api(`/api/admin/employees/${emp.userId}`, { method: 'DELETE' });
-          await loadAll();
-        } catch (err) {
-          const status = el('p', err.message, 'field-error');
-          status.setAttribute('role', 'status');
-          status.setAttribute('aria-live', 'polite');
-          card.querySelector('.employee-delete-status')?.remove();
-          status.classList.add('employee-delete-status');
-          card.append(status);
-          deleteBtn.disabled = false;
-        }
-      });
-
-      row.append(hubSelect, routeSelect, saveBtn, activeBtn, deleteBtn);
-      card.append(row);
-      list.append(card);
+          })));
+        const toggle = actionButton(emp.isActive ? 'Deactivate' : 'Reactivate', (button) => void runCardAction(button, $('admin-status'), () =>
+          api(`/api/admin/employees/${emp.userId}`, { method: 'PATCH', body: JSON.stringify({ isActive: !emp.isActive }) })));
+        const remove = actionButton('Delete', (button) => void confirmedDelete(button,
+          `Permanently delete ${emp.name}'s employee account? This cannot be undone.`, `/api/admin/employees/${emp.userId}`),
+          'danger employee-delete');
+        remove.setAttribute('aria-label', `Delete employee ${emp.name}`);
+        return [stacked(emp.name, emp.email), status(emp.isActive), officeSelect, hubSelect, routeSelect, actionGroup(save, toggle, remove)];
+      }),
     });
   }
 
-  // Render driver account cards with activation toggle and delete controls.
   function renderDrivers() {
-    const list = $('driver-list');
-    if (!list) return;
-    list.replaceChildren();
-    if (!state.drivers.length) {
-      list.append(el('p', 'No drivers registered yet.', 'empty'));
-      return;
-    }
-    state.drivers.forEach((driver) => {
-      const card = el('article', null, 'admin-card');
-      const routesLabel = driver.assignedRoutes?.length
-        ? `Assigned routes: ${driver.assignedRoutes.map((r) => r.name).join(', ')}`
-        : 'No routes assigned';
-      card.append(
-        el('strong', `${driver.name} (${driver.email || 'no email'}) · ${driver.isActive ? 'Active' : 'Inactive'}`),
-        el('p', `Base / address: ${driver.address || 'Not set'} · ${routesLabel}`, 'muted'),
-      );
-      const actions = el('div', null, 'admin-actions');
-      const activeBtn = el('button', driver.isActive ? 'Deactivate' : 'Reactivate', 'button secondary compact');
-      activeBtn.type = 'button';
-      activeBtn.addEventListener('click', async () => {
-        await api(`/api/admin/drivers/${driver.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !driver.isActive }) });
-        await loadAll();
-      });
-      const delBtn = el('button', 'Delete', 'button secondary compact employee-delete');
-      delBtn.type = 'button';
-      delBtn.setAttribute('aria-label', `Delete driver ${driver.name}`);
-      delBtn.addEventListener('click', async () => {
-        if (!window.confirm(`Permanently delete driver ${driver.name}? This cannot be undone.`)) return;
-        delBtn.disabled = true;
-        try {
-          await api(`/api/admin/drivers/${driver.id}`, { method: 'DELETE' });
-          await loadAll();
-        } catch (err) {
-          const status = el('p', err.message, 'field-error');
-          status.setAttribute('role', 'status');
-          status.setAttribute('aria-live', 'polite');
-          card.querySelector('.employee-delete-status')?.remove();
-          status.classList.add('employee-delete-status');
-          card.append(status);
-          delBtn.disabled = false;
-        }
-      });
-      actions.append(activeBtn, delBtn);
-      card.append(actions);
-      list.append(card);
+    if (!$('driver-list')) return;
+    renderTable($('driver-list'), {
+      columns: ['Driver', 'Routes', 'Status', ''],
+      empty: 'No drivers yet.',
+      limitKey: 'drivers',
+      rows: state.drivers.map((driver) => {
+        const remove = actionButton('Delete', (button) => void confirmedDelete(button,
+          `Permanently delete driver ${driver.name}? This cannot be undone.`, `/api/admin/drivers/${driver.id}`),
+          'danger employee-delete');
+        remove.setAttribute('aria-label', `Delete driver ${driver.name}`);
+        return [
+          stacked(driver.name, driver.email),
+          driver.assignedRoutes?.length ? driver.assignedRoutes.map((route) => route.name).join(', ') : 'None',
+          status(driver.isActive),
+          actionGroup(
+            actionButton(driver.isActive ? 'Deactivate' : 'Reactivate', (button) => void runCardAction(button, $('admin-status'), () =>
+              api(`/api/admin/drivers/${driver.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: !driver.isActive }) }))),
+            remove,
+          ),
+        ];
+      }),
     });
   }
+
+  const render = { employees: renderEmployees, drivers: renderDrivers };
+
+  // --- GPS report drawer ---
+  const REPORT_STATUS = {
+    live: ['Live', 'status-on'], stale: ['Stale', 'status-warn'],
+    not_reporting: ['Not reporting', 'status-off'], out_of_service: ['Out of service', 'status-off'],
+  };
+  const clockFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
+  function ago(iso) {
+    const seconds = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+    if (seconds < 60) return `${seconds}s ago`;
+    const minutes = Math.round(seconds / 60);
+    return minutes < 60 ? `${minutes} min ago` : lastSeen(iso);
+  }
+
+  function facts(pairs) {
+    const list = el('dl', null, 'report-facts');
+    pairs.forEach(([term, value]) => list.append(el('dt', term), el('dd', value ?? '—')));
+    return list;
+  }
+
+  function renderReport(report) {
+    const [label, tone] = REPORT_STATUS[report.status];
+    $('report-title').textContent = report.route.name;
+    $('report-subtitle').replaceChildren(el('span', label, `status ${tone}`),
+      el('span', ` · ${report.route.departure}–${report.route.arrival}`));
+    const body = $('report-body');
+    const trip = report.trip;
+    body.replaceChildren(
+      facts([
+        ['Shuttle', report.route.shuttle],
+        ['Driver', report.route.driver || 'Unassigned'],
+        ['Riders', `${report.route.riders} / ${report.route.capacity}`],
+        ['Last GPS fix', trip.reportedAt ? `${clockFormat.format(new Date(trip.reportedAt))} (${ago(trip.reportedAt)})` : 'No reports'],
+        ['Position', trip.position ? `${trip.position.lat.toFixed(5)}, ${trip.position.lng.toFixed(5)}` : '—'],
+        ['Trip started', trip.startedAt ? clockFormat.format(new Date(trip.startedAt)) : '—'],
+        ['Next stop ETA', report.eta ? `${report.eta.stop} at ${clockFormat.format(new Date(report.eta.arrivalAt))}` : '—'],
+      ]),
+    );
+    const timeline = el('ol', null, 'report-timeline');
+    report.stops.forEach((stop) => {
+      const item = el('li', null, `stop-${stop.state}`);
+      const when = stop.reachedAt ? `Reached ${clockFormat.format(new Date(stop.reachedAt))}`
+        : [stop.arrival && `Arrives ${stop.arrival}`, stop.departure && `Departs ${stop.departure}`].filter(Boolean).join(' · ');
+      item.append(el('span', stop.name, 'cell-primary'), el('span', when || 'No scheduled time', 'cell-secondary'));
+      if (stop.state === 'next') item.append(el('span', 'Next', 'report-next'));
+      timeline.append(item);
+    });
+    body.append(el('h3', 'Trip progress', 'report-section'), timeline);
+    if (report.status === 'not_reporting') body.append(el('p', 'The driver has not started sharing GPS for this trip.', 'muted'));
+  }
+
+  async function openReport(routeId) {
+    const dialog = $('route-report');
+    $('report-title').textContent = 'GPS report';
+    $('report-subtitle').textContent = '';
+    $('report-body').replaceChildren(el('p', 'Loading…', 'muted'));
+    if (!dialog.open) {
+      if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
+    }
+    try {
+      renderReport(await api(`/api/admin/routes/${routeId}/report`));
+    } catch (err) {
+      $('report-body').replaceChildren(el('p', err.message, 'field-error'));
+    }
+  }
+
+  $('route-report')?.addEventListener('click', (event) => {
+    // Close on the Close button or a click on the backdrop outside the drawer.
+    if (event.target.closest('[data-close-report]') || event.target === event.currentTarget) $('route-report').close();
+  });
+
+  $('simulate-gps')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    $('simulate-gps-status').textContent = 'Simulating…';
+    try {
+      const result = await api('/api/admin/demo/gps', { method: 'POST' });
+      $('simulate-gps-status').textContent = `${result.routes} routes reporting`;
+      await loadAll();
+    } catch (err) {
+      $('simulate-gps-status').textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   // Fetch monitoring data, locations, drivers, and employees, then refresh all admin lists and selects.
   async function loadAll() {
@@ -349,17 +525,28 @@ import { initFleetPlanner } from "./fleet_planner.js";
       populateSelect($('route-origin'), activeLocs, (l) => `${l.name} (#${l.id})`);
       populateSelect($('route-destination'), activeLocs, (l) => `${l.name} (#${l.id})`, 'Use company / end stop');
 
-      $('metric-hubs').textContent = String(state.locations.filter((location) => location.isActive).length);
-      $('metric-shuttles').textContent = String(state.shuttles.filter((shuttle) => shuttle.isActive).length);
-      $('metric-routes').textContent = String(state.routes.filter((route) => route.isActive).length);
-      $('metric-employees').textContent = String(state.employees.length);
+      const count = (items) => items.length.toLocaleString();
+      // Hubs in service follow the active routes and shuttles, matching the rider-facing map.
+      const running = state.routes.filter(inService);
+      const servedHubs = new Set(running.flatMap((route) => [route.pickupLocationId, ...route.stops.map((stop) => stop.pickupLocationId)]));
+      const configuredHubs = state.locations.filter((location) => location.isActive && location.type !== 'COMPANY');
+      $('metric-hubs').textContent = count(configuredHubs.filter((location) => servedHubs.has(location.id)));
+      $('metric-hubs-note').textContent = `in service of ${count(configuredHubs)}`;
+      $('metric-shuttles').textContent = count(state.shuttles.filter((shuttle) => shuttle.isActive));
+      $('metric-shuttles-note').textContent = `active of ${count(state.shuttles)}`;
+      $('metric-routes').textContent = count(running);
+      $('metric-routes-note').textContent = `in service of ${count(state.routes)}`;
+      $('metric-employees').textContent = count(state.employees);
 
       renderMonitoring();
       renderShuttles();
       renderLocations();
       renderPickerExistingLocations(mon.company);
+      void refreshEmployeeLocations();
       renderRoutes();
       renderDrivers();
+      renderShuttleFilter();
+      renderOfficeFilter();
       renderEmployees();
       $('admin-status').textContent = 'Operations loaded.';
     } catch (err) {
@@ -438,6 +625,18 @@ import { initFleetPlanner } from "./fleet_planner.js";
     }
   }
 
+  async function refreshEmployeeLocations() {
+    if (!picker.employeeLayer) return;
+    await picker.employeeLayer.refresh();
+    if (!picker.map || picker.employeeBoundsSet || picker.marker || !picker.employeeLayer.points.length) return;
+    const bounds = new picker.maps.LatLngBounds();
+    picker.employeeLayer.points.forEach(point => bounds.extend(point));
+    state.locations.filter(loc => loc.isActive).forEach(loc => bounds.extend({ lat: loc.latitude, lng: loc.longitude }));
+    picker.map.fitBounds(bounds, 24);
+    picker.employeeBoundsSet = true;
+    picker.centered = true;
+  }
+
   // Initialize the clickable Google Map used to place new pickup hub coordinates.
   async function initPickerMap() {
     if (picker.initialized) return;
@@ -479,6 +678,8 @@ import { initFleetPlanner } from "./fleet_planner.js";
       });
       renderPickerExistingLocations(picker.company);
       syncManualCoords();
+      picker.employeeLayer = new EmployeeMapLayer(picker.map, $('picker-employee-count'));
+      void refreshEmployeeLocations();
     } catch (_) {
       container.replaceChildren(el('p', 'Map unavailable. Enter coordinates manually.', 'map-placeholder'));
       $('location-search-status').textContent = 'Map unavailable; address search and manual coordinates still work.';
@@ -511,38 +712,35 @@ import { initFleetPlanner } from "./fleet_planner.js";
   }
 
   // Query Nominatim OpenStreetMap search to pan and prefill a pickup hub address.
+  // Place a pickup location from a search result (type-ahead pick or the Find button).
+  function useSearchResult(place) {
+    setPickerCoords(place.lat, place.lng, { pan: true, syncInputs: true });
+    if (!$('location-address').value.trim()) $('location-address').value = place.detail || place.label;
+    if (!$('location-name').value.trim() && place.source === 'google') $('location-name').value = place.label;
+    $('location-search-status').textContent = `Placed: ${place.detail || place.label}`;
+  }
+
   async function searchAddressOnMap() {
     const query = $('location-search-query').value.trim();
-    if (!query) {
-      $('location-search-status').textContent = 'Enter an address or station name to search.';
+    if (query.length < 2) {
+      $('location-search-status').textContent = 'Enter an address or place name.';
       $('location-search-query').focus();
       return;
     }
-    $('location-search-status').textContent = 'Searching OpenStreetMap…';
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    $('location-search-status').textContent = 'Searching…';
     try {
-      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(query)}`;
-      const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
-      if (!response.ok) throw new Error('Search service unavailable.');
-      const results = await response.json();
-      if (!Array.isArray(results) || !results.length) {
-        $('location-search-status').textContent = 'No match found. Click the map or enter coordinates manually.';
+      const { results } = await api(`/api/map/places?${new URLSearchParams({ q: query, remote: '1' })}`);
+      if (!results.length) {
+        $('location-search-status').textContent = 'No match. Click the map or enter coordinates.';
         return;
       }
-      const match = results[0];
-      setPickerCoords(Number(match.lat), Number(match.lon), { pan: true, syncInputs: true });
-      if (!$('location-address').value.trim() && match.display_name) {
-        $('location-address').value = match.display_name;
-      }
-      $('location-search-status').textContent = `Found: ${match.display_name}`;
+      useSearchResult(results[0]);
     } catch (_err) {
-      $('location-search-status').textContent = 'Address search unavailable. Click the map or enter coordinates manually.';
-    } finally {
-      clearTimeout(timer);
+      $('location-search-status').textContent = 'Search unavailable. Click the map or enter coordinates.';
     }
   }
 
+  $('location-search-query').addEventListener('address:select', (event) => useSearchResult(event.detail));
   $('location-lat').addEventListener('input', syncManualCoords);
   $('location-lng').addEventListener('input', syncManualCoords);
   $('location-search-btn').addEventListener('click', searchAddressOnMap);
@@ -583,7 +781,9 @@ import { initFleetPlanner } from "./fleet_planner.js";
       }
     });
   }
-  $('employee-search-form').addEventListener('submit', (e) => { e.preventDefault(); loadAll(); });
+  $('employee-search-form').addEventListener('submit', (e) => { e.preventDefault(); pageLimits.employees = PAGE_SIZE; loadAll(); });
+  $('employee-shuttle-filter')?.addEventListener('change', () => { pageLimits.employees = PAGE_SIZE; renderEmployees(); });
+  $('employee-office-filter')?.addEventListener('change', () => { pageLimits.employees = PAGE_SIZE; renderEmployees(); });
   $('employee-create-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -601,6 +801,7 @@ import { initFleetPlanner } from "./fleet_planner.js";
           latitude: $('employee-create-lat').value || null,
           longitude: $('employee-create-lng').value || null,
           password: $('employee-create-password').value,
+          officeLocationId: $('employee-create-office').value ? Number($('employee-create-office').value) : null,
         }),
       });
       form.reset();
@@ -740,6 +941,16 @@ import { initFleetPlanner } from "./fleet_planner.js";
   const fleetPlanner = initFleetPlanner({ api, el, onPublished: loadAll });
   $('admin-refresh').disabled = false;
   $('location-search-btn').disabled = false;
-  initPickerMap();
+  // Google Maps is heavy: start the picker map only once its tab is visible.
+  const pickerPanel = $('location-picker-map')?.closest('[data-tab-panel]');
+  if (pickerPanel?.hidden) {
+    document.addEventListener('shuttlescope:tabshown', function startPicker(event) {
+      if (event.detail.panel !== pickerPanel) return;
+      document.removeEventListener('shuttlescope:tabshown', startPicker);
+      void initPickerMap();
+    });
+  } else {
+    void initPickerMap();
+  }
   loadAll();
 })();

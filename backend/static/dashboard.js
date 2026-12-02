@@ -11,12 +11,6 @@
     void ctx.initMap();
   });
 
-  $('show-route').addEventListener('click', () => {
-    if (!directions.path || (!mapState.instance && !ctx.demoMap)) return;
-    ctx.fitPoints(directions.path);
-    $('map-heading').scrollIntoView({ behavior: 'auto', block: 'start' });
-    $('map-heading').focus({ preventScroll: true });
-  });
 
   window.addEventListener('offline', () => {
     setStatus('You are offline. Showing any previously loaded network. Reconnect and refresh to update.', true);
@@ -28,6 +22,7 @@
     const details = document.querySelector('.coordinate-details');
     if (details) details.open = true;
     const target = $('nearest-address') || $('hub-list');
+    window.ShuttleScopeTabs?.reveal($('workspace'));
     $('workspace')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
     target?.focus();
   }

@@ -1,5 +1,7 @@
 """Populate only the local Compose demonstration database."""
 
+from pathlib import Path
+
 from sqlalchemy import text
 
 from backend.database import db
@@ -20,6 +22,9 @@ def seed(app):
             raise SystemExit("Run this script through docker-compose.demo.yml.")
 
         db.session.execute(text("SELECT pg_advisory_xact_lock(272)"))
+        # Compose only runs schema.sql on first boot. Upgrade existing class-demo volumes too.
+        migration = Path(__file__).parent / "database/migrations/008_employee_office.sql"
+        db.session.execute(text(migration.read_text()))
         for email, name, role in ((ADMIN_EMAIL, "Demo Admin", "ADMIN"), (DRIVER_EMAIL, "Demo Driver", "DRIVER")):
             if not user_repository.get_by_email(email):
                 user_repository.create_user(name=name, address=OFFICE, email=email, password=DEMO_PASSWORD, role=role)

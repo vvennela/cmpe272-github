@@ -1,8 +1,10 @@
 <header class="topbar">
-  <a class="brand" href="{{ url_for('dashboard') }}" aria-label="ShuttleScope home"><span>ShuttleScope</span></a>
+  <a class="brand" href="{{ url_for('home') }}" aria-label="ShuttleScope home"><span>ShuttleScope</span></a>
   {% if current_user and current_user.role in ('ADMIN', 'DRIVER') %}
   <nav class="primary-nav" aria-label="Primary navigation">
+    {% if current_user.role != 'ADMIN' %}
     <a class="nav-current nav-link" href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>Your commute</a>
+    {% endif %}
     {% if current_user and current_user.role == 'ADMIN' %}
     <a class="nav-current nav-link" href="{{ url_for('admin.admin_portal') }}" {% if request.endpoint == 'admin.admin_portal' %}aria-current="page"{% endif %}>Admin portal</a>
     {% endif %}
@@ -27,6 +29,15 @@
   </div>
 </header>
 
-{% if config['DEMO_MODE'] %}
-<p class="demo-banner">Class demo · Simulated GPS{% if config['DEMO_SAMPLE_MAPS'] %} · Sample map data{% endif %}</p>
+{% if demo_enabled %}
+<div class="demo-banner">
+  <span>{% if config['DEMO_MODE'] %}Class demo · Simulated GPS{% if config['DEMO_SAMPLE_MAPS'] %} · Sample map data{% endif %}{% else %}Demo access · No sign-in required{% endif %}</span>
+  {% set active_demo_role = demo_role_for(current_user.role) if current_user else None %}
+  <nav class="demo-switch" aria-label="Switch demo role">
+    <span class="demo-switch-label">Viewing as</span>
+    {% for role in demo_roles %}
+    <a href="{{ url_for('demo.enter', role=role, next=request.path) }}"{% if role == active_demo_role %} aria-current="true"{% endif %}>{{ role | capitalize }}</a>
+    {% endfor %}
+  </nav>
+</div>
 {% endif %}

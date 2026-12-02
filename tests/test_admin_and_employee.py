@@ -2,6 +2,8 @@ import re
 import unittest
 from unittest.mock import patch
 
+from werkzeug.exceptions import ServiceUnavailable
+
 from backend.app import create_app
 from backend.database import db
 from backend.models import User
@@ -53,6 +55,22 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
         self.assertEqual(self.client.get("/admin").status_code, 403)
         self.assertEqual(self.client.get("/api/admin/monitoring").status_code, 403)
         self.assertEqual(self.client.post("/api/admin/employees", json={}).status_code, 403)
+
+    def test_only_admin_can_view_employee_map_points(self):
+        path = "/api/admin/employee-locations"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.login_as("eva@example.com", "Employee long passphrase!")
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertNotIn(b'employee_map.js', self.client.get("/").data)
+        self.login_as("admin@example.com", "Admin long passphrase!")
+        self.assertEqual(self.client.get(path).json, {"locations": []})
+        with self.app.app_context():
+            for user in db.session.scalars(db.select(User)):
+                user.latitude, user.longitude = 37.5, -122.1
+            db.session.commit()
+        response = self.client.get(path)
+        self.assertEqual(response.json, {"locations": [{"lat": 37.5, "lng": -122.1}]})
+        self.assertIn("no-store", response.headers["Cache-Control"])
 
     def test_admin_can_create_employee_account(self):
         csrf = self.login_as("admin@example.com", "Admin long passphrase!")
@@ -192,8 +210,20 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
 
         admin_list = self.client.get("/api/admin/locations").json["locations"]
         self.assertTrue(any(loc["name"] == "Sunnyvale Picker Hub" for loc in admin_list))
-        map_network = self.client.get("/api/map/network").json["hubs"]
-        self.assertTrue(any(hub["name"] == "Sunnyvale Picker Hub" for hub in map_network))
+        # Riders only see hubs an in-service route uses; the new hub appears once a route starts there.
+        on_map = lambda: any(hub["name"] == "Sunnyvale Picker Hub" for hub in self.client.get("/api/map/network").json["hubs"])
+        self.assertFalse(on_map())
+        shuttle = self.client.post("/api/admin/shuttles", json={"capacity": 10, "latitude": 37.37, "longitude": -122.03}, headers=headers).json["shuttle"]
+        route = self.client.post("/api/admin/routes", json={
+            "shuttleId": shuttle["id"], "pickupLocationId": created.json["location"]["id"],
+            "departureTime": "07:00", "arrivalTime": "07:40",
+        }, headers=headers).json["route"]
+        self.assertTrue(on_map())
+        self.client.patch(f"/api/admin/shuttles/{shuttle['id']}", json={"isActive": False}, headers=headers)
+        self.assertFalse(on_map())
+        self.client.patch(f"/api/admin/shuttles/{shuttle['id']}", json={"isActive": True}, headers=headers)
+        self.client.patch(f"/api/admin/routes/{route['id']}", json={"isActive": False}, headers=headers)
+        self.assertFalse(on_map())
 
         # When GOOGLE_MAPS_API_KEY is configured and coords are omitted, geocoding works cleanly.
         self.app.config["GOOGLE_MAPS_API_KEY"] = "configured-key"
@@ -516,3 +546,137 @@ class AssignmentInvariantTest(unittest.TestCase):
         self.assertEqual(found.status_code, 200)
         self.assertEqual([e["name"] for e in found.json["employees"]], ["Eva Employee"])
         self.assertEqual(self.client.get("/api/admin/employees?q=nobody").json["employees"], [])
+
+
+class GpsReportTest(unittest.TestCase):
+    """Route GPS reports and the demo-only simulator that fills them."""
+
+    setUp = AdminAndEmployeeApiTest.setUp
+    cleanup = AdminAndEmployeeApiTest.cleanup
+    login_as = AdminAndEmployeeApiTest.login_as
+    network = AssignmentInvariantTest.network
+
+    def test_report_before_and_after_simulated_gps(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        _, hub_b, _, route = self.network(headers)
+        self.client.patch(f"/api/admin/routes/{route['id']}", json={"stops": [{"pickupLocationId": hub_b["id"]}]},
+                          headers=headers)
+        report = self.client.get(f"/api/admin/routes/{route['id']}/report")
+        self.assertEqual(report.status_code, 200)
+        self.assertEqual(report.json["status"], "not_reporting")
+        self.assertEqual([stop["state"] for stop in report.json["stops"]], ["upcoming", "upcoming"])
+
+        # The simulator is demo-only.
+        self.assertEqual(self.client.post("/api/admin/demo/gps", headers=headers).status_code, 404)
+        self.app.config["DEMO_ACCESS"] = True
+        simulated = self.client.post("/api/admin/demo/gps", headers=headers)
+        self.assertEqual(simulated.status_code, 200)
+        self.assertEqual(simulated.json["routes"], 1)
+
+        report = self.client.get(f"/api/admin/routes/{route['id']}/report").json
+        self.assertEqual(report["status"], "live")
+        self.assertEqual(report["route"]["driver"], "Dan Driver")
+        self.assertIsNotNone(report["trip"]["position"])
+        self.assertEqual([stop["state"] for stop in report["stops"]], ["reached", "next"])
+        self.assertEqual(self.client.get("/api/admin/routes/999/report").status_code, 404)
+
+    def test_report_requires_admin(self):
+        self.login_as("eva@example.com", "Employee long passphrase!")
+        self.assertEqual(self.client.get("/api/admin/routes/1/report").status_code, 403)
+        self.assertEqual(self.client.post("/api/admin/demo/gps").status_code, 403)
+
+    def test_place_search_answers_from_saved_locations_first(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        self.network(headers)
+        self.client.post("/api/admin/locations", json={"type": "COMPANY", "name": "North Campus", "address": "1 Campus Way",
+                                                       "latitude": 37.42, "longitude": -122.08}, headers=headers)
+        found = self.client.get("/api/map/places?q=campus").json
+        self.assertEqual([(r["label"], r["source"]) for r in found["results"]], [("North Campus", "company")])
+        self.assertEqual(found["remote"], "skipped")
+        self.assertEqual(self.client.get("/api/map/places?q=hub+a").json["results"][0]["source"], "hub")
+        self.assertEqual(self.client.get("/api/map/places?q=x").json["results"], [])
+        # Google suggestions are only requested for signed-in users and fail soft.
+        with patch("backend.services.google_maps.search_places", side_effect=ServiceUnavailable()):
+            self.assertEqual(self.client.get("/api/map/places?q=campus&remote=1").json["remote"], "unavailable")
+        self.logout_all()
+        with patch("backend.services.google_maps.search_places") as search:
+            self.assertEqual(self.client.get("/api/map/places?q=campus&remote=1").json["remote"], "skipped")
+            search.assert_not_called()
+
+    def logout_all(self):
+        with self.client.session_transaction() as sess:
+            sess.clear()
+
+    def test_route_path_follows_roads_and_falls_back_quietly(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        _, hub_b, _, route = self.network(headers)
+        self.client.patch(f"/api/admin/routes/{route['id']}", json={"stops": [{"pickupLocationId": hub_b["id"]}]},
+                          headers=headers)
+        url = f"/api/map/routes/{route['id']}/path"
+        with patch("backend.services.google_maps.compute_routes",
+                   return_value=[{"polyline": {"encodedPolyline": "abc"}}]) as compute:
+            self.assertEqual(self.client.get(url).json, {"path": "abc"})
+            self.assertGreaterEqual(compute.call_args.kwargs["cache_seconds"], 3600)
+        with patch("backend.services.google_maps.compute_routes", side_effect=ServiceUnavailable()):
+            self.assertEqual(self.client.get(url).json, {"path": None})
+        self.assertEqual(self.client.get("/api/map/routes/999/path").status_code, 404)
+
+
+class EmployeeOfficeTest(unittest.TestCase):
+    """Employees commute to a specific company campus; planning and routes respect it."""
+
+    setUp = AdminAndEmployeeApiTest.setUp
+    cleanup = AdminAndEmployeeApiTest.cleanup
+    login_as = AdminAndEmployeeApiTest.login_as
+    network = AssignmentInvariantTest.network
+
+    def office(self, headers, name, lat):
+        return self.client.post("/api/admin/locations", json={
+            "type": "COMPANY", "name": name, "address": name, "latitude": lat, "longitude": -122.0,
+        }, headers=headers).json["location"]
+
+    def test_assign_office_and_keep_routes_consistent(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        hub, _, _, route = self.network(headers)
+        north, south = self.office(headers, "North Campus", 37.5), self.office(headers, "South Campus", 37.2)
+        url = f"/api/admin/employees/{self.emp_id}"
+
+        self.assertEqual(self.client.patch(url, json={"officeLocationId": hub["id"]}, headers=headers).status_code, 400)
+        assigned = self.client.patch(url, json={"officeLocationId": north["id"]}, headers=headers)
+        self.assertEqual(assigned.status_code, 200)
+        self.assertEqual(assigned.json["employee"]["officeName"], "North Campus")
+
+        # A route ending at another campus cannot carry this employee.
+        self.client.patch(f"/api/admin/routes/{route['id']}", json={"destinationLocationId": south["id"]}, headers=headers)
+        mismatch = self.client.patch(url, json={"shuttleRouteId": route["id"]}, headers=headers)
+        self.assertEqual(mismatch.status_code, 400)
+        self.assertIn("different office", mismatch.json["error"])
+        moved = self.client.patch(url, json={"officeLocationId": south["id"], "shuttleRouteId": route["id"]}, headers=headers)
+        self.assertEqual(moved.status_code, 200)
+
+        # An office with employees cannot be deleted out from under them.
+        self.assertEqual(self.client.delete(f"/api/admin/locations/{south['id']}", headers=headers).status_code, 409)
+
+        # The rider sees their own campus as the work destination.
+        self.client.put("/api/employee/home-address", json={"address": "Near hub", "latitude": 37.4, "longitude": -122.0},
+                        headers={"X-CSRF-Token": self.login_as("eva@example.com", "Employee long passphrase!")})
+        profile = self.client.get("/api/employee/profile").json
+        self.assertEqual(profile["office"]["name"], "South Campus")
+        self.assertEqual(profile["nearestHub"]["id"], hub["id"])
+
+    def test_fleet_plan_refuses_riders_from_another_office(self):
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        _, _, shuttle, _ = self.network(headers)
+        north, south = self.office(headers, "North Campus", 37.5), self.office(headers, "South Campus", 37.2)
+        self.client.patch(f"/api/admin/employees/{self.emp_id}", json={"officeLocationId": north["id"]}, headers=headers)
+
+        inputs = self.client.get("/api/admin/fleet-plans/inputs").json
+        self.assertEqual(next(e for e in inputs["employees"] if e["id"] == self.emp_id)["officeId"], north["id"])
+
+        plan = {"employeeIds": [self.emp_id], "shuttleIds": [shuttle["id"]], "earliestPickup": "06:00",
+                "arriveBy": "09:00", "maxWalkMinutes": 30}
+        wrong = self.client.post("/api/admin/fleet-plans/preview", json={**plan, "destinationId": south["id"]}, headers=headers)
+        self.assertEqual(wrong.status_code, 400)
+        self.assertIn("Eva Employee", wrong.json["error"])
+        right = self.client.post("/api/admin/fleet-plans/preview", json={**plan, "destinationId": north["id"]}, headers=headers)
+        self.assertEqual(right.status_code, 200)

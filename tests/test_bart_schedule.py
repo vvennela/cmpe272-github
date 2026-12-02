@@ -133,6 +133,8 @@ class LiveBartBrowserTest(BrowserJourney, unittest.TestCase):
         day = datetime.now(PACIFIC).date()
         while day.weekday() >= 5:
             day += timedelta(days=1)
+        page.get_by_role("tab", name="My shuttle").click()
+        page.get_by_text("Plan a multimodal trip").click()
         page.locator("#commute-service-date").fill(day.isoformat())
         page.locator('input[value="BUS"]').uncheck()
         with page.expect_response(lambda r: r.url.endswith("/api/commute/plan"), timeout=60000) as response:

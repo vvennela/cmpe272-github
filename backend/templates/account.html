@@ -12,13 +12,13 @@
 </head>
 <body class="portal-body">
   <main class="portal" aria-labelledby="account-heading">
-    <a class="portal-back" href="{{ url_for('dashboard') }}">← ShuttleScope</a>
+    <a class="portal-back" href="{{ url_for('home') }}">ShuttleScope</a>
     <h1 id="account-heading">{{ heading }}</h1>
     <form id="account-form" method="post" action="{{ url_for('auth.login', portal=portal|default(none)) }}" novalidate data-mode="login">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <p id="account-error" class="account-error" role="alert" tabindex="-1">{{ message or '' }}</p>
       <div class="account-field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" maxlength="254" required value="{{ values.get('email', '') }}" aria-invalid="{{ 'true' if errors.get('email') else 'false' }}" aria-describedby="email-error"><p id="email-error" class="field-error">{{ errors.get('email', '') }}</p></div>
-      <div class="account-field"><label for="password">Password</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-invalid="{{ 'true' if errors.get('password') else 'false' }}" aria-describedby="password-help password-error"><button type="button" class="password-toggle" disabled data-password-toggle="password" aria-label="Show password" aria-pressed="false">Show</button></div><p id="password-help" class="account-help">Use the password provided for your account.</p><p id="password-error" class="field-error">{{ errors.get('password', '') }}</p></div>
+      <div class="account-field"><label for="password">Password</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-invalid="{{ 'true' if errors.get('password') else 'false' }}" aria-describedby="password-help password-error"><button type="button" class="password-toggle" disabled data-password-toggle="password" aria-label="Show password" aria-pressed="false">Show</button></div><p id="password-help" class="account-help"></p><p id="password-error" class="field-error">{{ errors.get('password', '') }}</p></div>
       <button id="account-submit" class="button primary" type="submit" {% if not config['SECRET_KEY'] %}disabled{% endif %}>Sign in</button>
       <p id="account-status" class="account-help" role="status" aria-live="polite"></p>
     </form>

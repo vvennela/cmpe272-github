@@ -118,6 +118,13 @@
       if (hub.bikeParking) access.append(text('p', `Bike parking: ${hub.bikeParking}`));
       panel.append(access);
     }
+
+    // Turn-by-turn directions open in Google Maps: no API call, no wait in the dashboard.
+    const directionsLink = text('a', 'Directions in Google Maps ↗', 'directions-link');
+    directionsLink.href = `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination: `${hub.position.lat},${hub.position.lng}` })}`;
+    directionsLink.target = '_blank';
+    directionsLink.rel = 'noopener';
+    panel.append(directionsLink);
   }
 
   // Display the live, stale, or restricted status label and last update timestamp for a shuttle.
@@ -145,7 +152,8 @@
         element.textContent = 'Already passed this pickup hub';
       } else if (eta.status === 'live' && eta.arrivalAt) {
         element.replaceChildren('Estimated arrival ', timestamp(eta.arrivalAt, arrivalClock));
-        element.append(eta.source === 'google_routes' ? ' · Google Routes' : ' · Distance estimate');
+        const source = { google_routes: 'Google Routes', demo_motion: 'Simulated trip' };
+        element.append(' · ' + (source[eta.source] || 'Distance estimate'));
       } else {
         element.textContent = 'ETA unavailable';
       }
@@ -250,7 +258,10 @@
     try {
       await Promise.all([readPositions(), refreshArrivalAlert()]);
       if (ctx.demoMap) ctx.renderMap();
-      else ctx.updateShuttleMarkers();
+      else {
+        ctx.updateShuttleMarkers();
+        ctx.refreshRoadPaths();
+      }
       updateTrackingRows();
 
     } finally {
@@ -279,8 +290,6 @@
     renderTracking();
     const selectedHub = state.hubs.find((hub) => hub.id === id);
 
-    ctx.updateDirectionsHub(selectedHub);
-    ctx.updateNearbyHub(selectedHub);
     ctx.renderMap();
 
     if (index >= 0) $('hub-list').children[index]?.focus({ preventScroll: true });
@@ -298,11 +307,12 @@
     setStatus(state.loaded ? 'Refreshing network… Existing data stays visible.' : 'Loading shuttle network…');
 
     try {
-      const [network] = await Promise.all([request('/api/map/network'), readPositions(), refreshArrivalAlert()]);
+      const [network] = await Promise.all([request('/api/map/network'), readPositions(), refreshArrivalAlert(), mapState.employeeLayer?.refresh()]);
       state.hubs = network.hubs;
       state.routes = network.routes;
       if (!state.hubs.some((hub) => hub.id === state.selected)) state.selected = state.hubs[0]?.id || null;
       state.loaded = true;
+      if (state.pendingNearest) showNearestHub(...state.pendingNearest);
       nearby.cache.clear();
       selectHub(state.selected, false);
       ctx.fitMap();
@@ -341,6 +351,27 @@
     $('coordinates').setAttribute('aria-busy', String(busy));
   }
 
+  // Keep the nearest hub visible at the top of the hub list, however it was found.
+  // Called before the network loads, it waits and shows the card once hubs are known.
+  function showNearestHub(source, hubId, distanceKm) {
+    const card = $('nearest-hub-card');
+    const hub = state.hubs.find((item) => item.id === String(hubId));
+    if (!card) return;
+    if (!hub) {
+      state.pendingNearest = [source, hubId, distanceKm];
+      return;
+    }
+    state.pendingNearest = null;
+    const show = text('button', 'Show', 'button secondary compact');
+    show.type = 'button';
+    show.addEventListener('click', () => selectHub(hub.id));
+    const details = text('div', '', 'nearest-details');
+    details.append(text('span', source, 'nearest-source'), text('strong', hub.name),
+      text('span', `${number.format(distanceKm)} km away`, 'nearest-distance'));
+    card.replaceChildren(details, show);
+    card.hidden = false;
+  }
+
   // Post a user location or address to find and select the closest active pickup hub.
   async function findNearest(position, version) {
     state.nearestController?.abort();
@@ -360,13 +391,9 @@
       if (version !== state.nearestVersion) return;
 
       const resolvedOrigin = result.origin || position;
-      const label = resolvedOrigin.formattedAddress || position.address || `${resolvedOrigin.lat}, ${resolvedOrigin.lng}`;
-      directions.resolvedOrigin = { label, lat: resolvedOrigin.lat, lng: resolvedOrigin.lng };
-      $('directions-origin').value = label;
-      $('directions-origin').setAttribute('aria-invalid', 'false');
-      $('directions-error').textContent = '';
-      ctx.clearDirections('Starting point updated. Choose a travel mode.', false);
       selectHub(result.hub.id);
+      showNearestHub(position.address || resolvedOrigin.formattedAddress ? 'Nearest to this address' : 'Nearest to you',
+        result.hub.id, result.distanceKm);
 
       const originLabel = resolvedOrigin.formattedAddress ? `Address: ${resolvedOrigin.formattedAddress}. ` : '';
       $('location-status').textContent = `${originLabel}${result.hub.name} is ${number.format(result.distanceKm)} km away in a straight line.`;
@@ -398,14 +425,24 @@
       (error) => {
         if (version !== state.nearestVersion) return;
         nearestBusy(false);
-        $('location-status').textContent = error.code === 1
-          ? 'Location access was denied. Use coordinates instead, or allow location in your browser.'
-          : 'Could not get your location. Try again or use coordinates instead.';
+        const reason = error.code === 1 ? 'Location access was denied' : 'Could not get your location';
+        // Fall back to the saved home address so the rider still gets an answer.
+        if (state.homeNearest) {
+          showNearestHub('Nearest to your home', state.homeNearest.id, state.homeNearest.distanceKm);
+          selectHub(String(state.homeNearest.id));
+          $('location-status').textContent = `${reason}. Showing the hub nearest your home.`;
+        } else {
+          $('location-status').textContent = error.code === 1
+            ? `${reason}. Allow location in your browser, or use an address instead.`
+            : `${reason}. Try again or use an address instead.`;
+        }
       },
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
     );
   });
 
+  // A chosen suggestion already has coordinates: find the hub without geocoding again.
+  $('nearest-address')?.addEventListener('address:select', () => $('coordinates').requestSubmit());
   $('coordinates').addEventListener('submit', (event) => {
     event.preventDefault();
     if (state.nearestBusy) return;
@@ -453,6 +490,7 @@
   });
 
   Object.assign(ctx, {
+    showNearestHub,
     routesAtHub,
     pollTracking,
     selectHub,

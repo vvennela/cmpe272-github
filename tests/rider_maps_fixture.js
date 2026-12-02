@@ -11,6 +11,7 @@
   class FixtureMap {
     constructor(element) { this.element = element; element.replaceChildren(); }
     fitBounds() {}
+    addListener() { return {remove() {}}; }
   }
   class Polyline {
     constructor({map, path: points}) {

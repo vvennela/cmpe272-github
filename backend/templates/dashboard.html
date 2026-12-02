@@ -7,10 +7,11 @@
   <title>ShuttleScope · Bay Area Commuter Network</title>
   {% include '_theme.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  {% if current_user and current_user.role == 'ADMIN' %}<script defer src="{{ url_for('static', filename='employee_map.js') }}"></script>{% endif %}
+  <script defer src="{{ url_for('static', filename='tabs.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='address_search.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard_core.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard_map.js') }}"></script>
-  <script defer src="{{ url_for('static', filename='dashboard_directions.js') }}"></script>
-  <script defer src="{{ url_for('static', filename='dashboard_nearby.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard_network.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard_commute.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
@@ -23,22 +24,21 @@
   <section class="band page-heading" aria-labelledby="page-title">
     <div class="band-inner">
       <h1 id="page-title">Your commute</h1>
-      <nav class="commute-links" aria-label="Commute sections">
-        <a href="#workspace">Pickup and schedule</a>
-        <a href="#nearby-panel">Nearby places</a>
-        <a href="#directions-heading">Directions</a>
-        <a href="#commute-panel">Commute planner</a>
+      <!-- Shown on every tab: riders must see a near-arrival alert wherever they are. -->
+      <p id="arrival-alert" class="page-alert" role="status" hidden></p>
+      <nav class="page-tabs commute-links" aria-label="Commute sections" data-tabs>
+        <a href="#network-panel">Pickup &amp; schedule</a>
+        <a href="#commute-panel">My shuttle</a>
       </nav>
     </div>
   </section>
 
-  <section class="band band-parchment network-band" aria-label="Network map and schedules">
+  <section id="network-panel" class="band band-parchment network-band" aria-label="Network map and schedules">
     <div class="band-inner">
       <div class="intro">
         <div>
-
           <h2 class="editorial-heading">Pickup hubs and schedules</h2>
-          <p class="subtitle">Choose a hub to view departures and shuttle arrivals.</p>
+          <p class="subtitle">Departures and live arrivals by hub</p>
         </div>
         <div class="refresh-block">
           <button id="refresh" disabled class="button secondary" type="button">Refresh network</button>
@@ -52,12 +52,13 @@
         <div class="workspace-grid">
         <aside class="hub-panel" aria-labelledby="hub-heading">
           <div class="section-heading"><h2 id="hub-heading">Pickup hubs <span id="hub-count" class="count">0</span></h2></div>
-          <button type="button" class="button primary locate" id="locate" disabled>Find my nearest hub</button>
-          <p class="small" id="location-status" role="status">Uses your location once to find a hub.</p>
+          <div id="nearest-hub-card" class="nearest-card" role="status" hidden></div>
+          <button type="button" class="button secondary locate" id="locate" disabled>Find my nearest hub</button>
+          <p class="small" id="location-status" role="status">Uses your location once</p>
           <details class="coordinate-details"><summary>Use address or coordinates instead</summary>
             <form id="street-address" novalidate>
               <label for="nearest-address">Street address</label>
-              <input id="nearest-address" name="address" type="text" autocomplete="street-address" maxlength="500" placeholder="e.g. 1 Washington Square, San Jose" aria-autocomplete="list" aria-describedby="coordinate-error">
+              <input id="nearest-address" name="address" type="text" maxlength="500" placeholder="Address, hub, or company" aria-describedby="coordinate-error" data-address-search data-lat-target="latitude" data-lng-target="longitude">
               <button class="button secondary" id="find-address" type="submit">Find nearest hub by address</button>
             </form>
             <div class="location-divider"><span>or enter coordinates</span></div>
@@ -73,8 +74,8 @@
           <div class="map-heading"><div><h2 id="map-heading" tabindex="-1">Your shuttle network</h2></div><div class="map-actions"><button type="button" id="retry-map" class="button secondary compact" hidden disabled>Retry map</button><button type="button" id="fit-map" disabled class="button secondary compact">View all</button></div></div>
           <div id="map"{% if config['DEMO_SAMPLE_MAPS'] %} class="demo-network-map"{% endif %} data-demo-map="{{ 'true' if config['DEMO_SAMPLE_MAPS'] else 'false' }}" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="{{ "Sample shuttle network and positions" if config['DEMO_SAMPLE_MAPS'] else "Interactive Google map of pickup hubs, shuttle stops, reported shuttle positions and directions" }}" role="region"><p class="map-placeholder">Loading map…</p></div>
           <p id="map-status" class="map-status" role="status"></p>
-          <div class="map-legend"><span><i class="legend-dot hub-dot"></i>Pickup hub</span><span><i class="legend-dot stop-dot"></i>Route stop</span><span><i class="legend-dot shuttle-dot"></i>Shuttle</span><span><i class="legend-route"></i>Directions</span></div>
-          <p class="map-disclaimer">Dashed lines connect scheduled stops. Solid lines show your requested directions. Shuttle positions refresh every 10 seconds.</p>
+          <div class="map-legend">{% if current_user and current_user.role == 'ADMIN' %}<span><i class="legend-dot employee-dot" aria-hidden="true"></i><span id="network-employee-count">Employee locations</span></span>{% endif %}<span><i class="legend-badge hub-marker" aria-hidden="true">H</i>Pickup hub</span><span><i class="legend-dot stop-dot" aria-hidden="true"></i>Route stop</span><span><i class="legend-badge shuttle-marker" aria-hidden="true"><img src="{{ url_for('static', filename='assets/logo.svg') }}" alt=""></i>Shuttle (grey: no GPS report in 2 min)</span><span><i class="legend-route" aria-hidden="true"></i>Shuttle route</span></div>
+          <p class="map-disclaimer">Routes follow roads when available, otherwise straight lines between stops · Positions refresh every 10 s</p>
         </section>
 
         <section class="schedule-panel" aria-labelledby="schedule-heading">
@@ -88,81 +89,27 @@
     </div>
   </section>
 
-  <section id="nearby-panel" class="band band-linen nearby-panel" aria-labelledby="nearby-heading">
-    <div class="band-inner">
-      <div class="nearby-header">
-        <div>
-
-          <h2 id="nearby-heading" class="editorial-heading">Nearby places</h2>
-          <p id="nearby-hub-label" class="muted">Choose a pickup hub above to explore parking, transit, and nearby spots.</p>
-        </div>
-        <div class="nearby-tabs" role="group" aria-label="Nearby place categories">
-          <button type="button" class="button compact secondary nearby-tab" data-nearby-category="parking" aria-pressed="true">Parking &amp; Park-and-Ride</button>
-          <button type="button" class="button compact secondary nearby-tab" data-nearby-category="transit" aria-pressed="false">Public transit</button>
-          <button type="button" class="button compact secondary nearby-tab" data-nearby-category="cafe" aria-pressed="false">Cafés</button>
-          <button type="button" class="button compact secondary nearby-tab" data-nearby-category="restaurant" aria-pressed="false">Restaurants</button>
-        </div>
-      </div>
-      <div id="nearby-hub-notes" class="nearby-notes"></div>
-      <div class="nearby-status-row">
-        <p id="nearby-status" class="directions-help" role="status" aria-live="polite">Select a hub to load nearby parking and places.</p>
-        <button id="nearby-retry" type="button" class="button secondary compact" hidden>Try again</button>
-      </div>
-      <div id="nearby-results" class="nearby-grid"><p class="empty">Select a pickup hub to view nearby parking, transit stops, cafés, and restaurants.</p></div>
-    </div>
-  </section>
-
-  <section class="band band-parchment" aria-labelledby="directions-heading">
-    <div class="band-inner directions-panel">
-      <div class="directions-form-area">
-
-        <h2 id="directions-heading" class="editorial-heading">Directions to your hub</h2>
-        <p id="directions-destination" class="muted">Choose a pickup hub above.</p>
-        <form id="directions-form" novalidate>
-          <label for="directions-origin">Starting address</label>
-          {% if config['DEMO_SAMPLE_MAPS'] %}<p class="directions-help">Class demo address: {{ config['DEMO_SAMPLE_ADDRESS'] }}</p>{% endif %}
-          <input id="directions-origin" name="origin" type="text" autocomplete="off" maxlength="500" placeholder="e.g. 1 Washington Square, San Jose" aria-autocomplete="list" aria-describedby="directions-privacy directions-error">
-          <p id="directions-privacy" class="directions-help">{% if config['DEMO_SAMPLE_MAPS'] %}Sample estimates use local demo data.{% else %}Your starting address is sent to Google Maps to calculate directions.{% endif %}</p>
-          <fieldset class="travel-modes">
-            <legend>How are you getting there?</legend>
-            <label><input type="radio" name="travelMode" value="WALK" checked> Walk</label>
-            <label><input type="radio" name="travelMode" value="BICYCLE"> Bike</label>
-            <label><input type="radio" name="travelMode" value="TRANSIT"> Transit</label>
-            <label><input type="radio" name="travelMode" value="DRIVE"> Drive</label>
-          </fieldset>
-          <label id="transit-departure-label" for="transit-departure" hidden>Transit departure (optional, your local time)
-            <input id="transit-departure" type="datetime-local">
-          </label>
-          <p id="directions-error" class="field-error" role="status"></p>
-          <button id="get-directions" type="submit" class="button primary" disabled>Get directions</button>
-        </form>
-        <p id="directions-status" class="directions-help" role="status" aria-live="polite">Select a hub to get started.</p>
-      </div>
-      <div class="directions-output">
-        <div id="directions-results"><p class="empty">Enter a starting address to see travel time, distance, and directions to the selected hub.</p></div>
-        <button id="show-route" type="button" class="button secondary compact" hidden disabled>View route on map</button>
-        <p id="directions-map-status" class="directions-help" role="status"></p>
-      </div>
-    </div>
-  </section>
-
   <section id="commute-panel" class="band band-stone commute-panel" aria-labelledby="commute-heading" data-authenticated="{{ 'true' if current_user else 'false' }}">
     <div class="band-inner">
       <div class="commute-header">
         <div>
-
-          <h2 id="commute-heading" class="editorial-heading">Commute planner</h2>
+          <h2 id="commute-heading" class="editorial-heading">My shuttle</h2>
         </div>
-        <p id="commute-company-destination" class="muted">Company destination loads automatically after sign-in.</p>
+        <p id="commute-company-destination" class="muted"></p>
       </div>
-      <p id="commute-guest-note" class="muted">Sign in to update your account, view your shuttle assignment, and plan your commute.</p>
+      <p id="commute-guest-note" class="muted">Sign in to see your assignment</p>
       <div id="commute-authenticated" hidden>
         <div class="commute-grid">
           <div class="commute-profile-area">
-            <h3>Your saved home &amp; assignment</h3>
+            <section id="my-shuttle-live" class="my-shuttle" aria-live="polite"><p class="muted">Loading your shuttle…</p></section>
+            <h3 class="form-heading">Assignment</h3>
+            <div id="employee-assignment" class="route-notes"></div>
+            <h3 class="form-heading">Nearest hub to home</h3>
+            <div id="home-nearest-hub" class="route-notes"><p class="muted">Save your home address to see it.</p></div>
+            <h3 class="form-heading">Home address</h3>
             <form id="home-address-form" class="admin-form" novalidate>
               <label for="home-address-input">Home address</label>
-              <input id="home-address-input" type="text" maxlength="500" placeholder="e.g. 1600 Hillcrest Ave, Antioch, CA">
+              <input id="home-address-input" type="text" maxlength="500" placeholder="Home address" data-address-search data-lat-target="home-lat-input" data-lng-target="home-lng-input">
               <div class="coordinate-fields">
                 <div><label for="home-lat-input">Home latitude (optional)</label><input id="home-lat-input" type="text" inputmode="decimal"></div>
                 <div><label for="home-lng-input">Home longitude (optional)</label><input id="home-lng-input" type="text" inputmode="decimal"></div>
@@ -185,12 +132,9 @@
                 <button id="save-profile-account" type="submit" class="button secondary compact">Save account details</button>
               </form>
             </details>
-            <p id="arrival-alert" class="directions-warning" role="status" hidden></p>
-            <div id="employee-assignment" class="route-notes"></div>
-            <div id="employee-nearby-hubs" class="admin-list"></div>
           </div>
-          <div class="commute-planner-area">
-            <h3>Plan your multimodal commute</h3>
+          <details class="commute-planner-area">
+            <summary><h3>Plan a multimodal trip</h3><span class="muted">Walk, bus, BART and shuttle combined</span></summary>
             <form id="commute-plan-form" class="admin-form" novalidate>
               <div class="coordinate-fields">
                 <div>
@@ -225,7 +169,7 @@
               <button id="plan-commute-btn" type="submit" class="button primary">Plan my commute</button>
             </form>
             <div id="commute-results" class="admin-list"><p class="empty">Choose your preferences and click Plan my commute.</p></div>
-          </div>
+          </details>
         </div>
       </div>
     </div>

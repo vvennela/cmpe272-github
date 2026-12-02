@@ -11,9 +11,15 @@ async function setup(t,withMap=true,employeeRows=[]){
   const w=dom.window,$=id=>w.document.getElementById(id);
   let activeEmployeeRows=employeeRows;
   $('location-picker-map').dataset.browserKey=withMap?'test-key':'';
-  const maps=[],markers=[],calls=[];
+  const maps=[],markers=[],calls=[],layers=[];
   w.google={maps:{
-    Map:class {constructor(){this.listeners={};this.zoom=11;maps.push(this);} addListener(name,fn){this.listeners[name]=fn;} setCenter(p){this.center=p;} setZoom(z){this.zoom=z;} getZoom(){return this.zoom;}},
+    OverlayView:class {setMap(map){this.map=map;layers.push(this);this.onAdd();} getPanes(){return {overlayLayer:w.document.body};}
+      getProjection(){return {fromContainerPixelToLatLng:()=>({}),fromLatLngToDivPixel:()=>({x:0,y:0}),fromLatLngToContainerPixel:()=>({x:20,y:20})};}},
+    Point:class {constructor(x,y){Object.assign(this,{x,y});}},
+    LatLng:class {constructor(lat,lng){Object.assign(this,{lat,lng});}},
+    LatLngBounds:class {extend(){}},
+    SymbolPath:{CIRCLE:0},
+    Map:class {constructor(){this.listeners={};this.zoom=11;maps.push(this);} getDiv(){return {clientWidth:400,clientHeight:300};} fitBounds(){} addListener(name,fn){this.listeners[name]=fn;} setCenter(p){this.center=p;} setZoom(z){this.zoom=z;} getZoom(){return this.zoom;}},
     marker:{AdvancedMarkerElement:class {constructor(options){Object.assign(this,options);this.listeners={};markers.push(this);} append(node){this.node=node;} addListener(name,fn){this.listeners[name]=fn;}}},
     event:{clearInstanceListeners(){}}
   }};
@@ -24,7 +30,8 @@ async function setup(t,withMap=true,employeeRows=[]){
       activeEmployeeRows=activeEmployeeRows.filter(employee=>employee.userId!==userId);
       return {ok:true,json:async()=>({deleted:true})};
     }
-    const data=url.endsWith('/monitoring')?{company:{name:'Office',latitude:37.3,longitude:-122},routes:[],shuttles:[]}
+    const data=url.endsWith('/employee-locations')?{locations:activeEmployeeRows.filter(e=>e.latitude!=null&&e.longitude!=null).map(e=>({lat:e.latitude,lng:e.longitude}))}
+      :url.endsWith('/monitoring')?{company:{name:'Office',latitude:37.3,longitude:-122},routes:[],shuttles:[]}
       :url.endsWith('/locations')?{locations:[{id:1,name:'Hub',address:'Hub road',isActive:true,latitude:37.4,longitude:-122,type:'BUS_STOP'}]}
       :url.endsWith('/drivers')?{drivers:[]}
       :url.startsWith('/api/admin/employees?')?{employees:activeEmployeeRows}:{employees:[]};
@@ -32,9 +39,9 @@ async function setup(t,withMap=true,employeeRows=[]){
   };
   const planner=fs.readFileSync(path.join(root,'backend/static/fleet_planner.js'),'utf8').replace('export function initFleetPlanner','function initFleetPlanner');
   const admin=fs.readFileSync(path.join(root,'backend/static/admin.js'),'utf8').replace(/^import .*;$/m,'');
-  w.eval(planner+'\n'+admin);
+  w.eval(fs.readFileSync(path.join(root,'backend/static/employee_map.js'),'utf8')+'\n'+planner+'\n'+admin);
   await tick();await tick();
-  return {w,$,maps,markers,calls};
+  return {w,$,maps,markers,calls,layers};
 }
 test('admin Google picker synchronizes map clicks, dragging and manual coordinates',async(t)=>{
   const {w,$,maps,markers}=await setup(t);
@@ -77,7 +84,7 @@ test('admin employee form creates an account and refreshes the roster',async(t)=
   assert.equal(createCall.options.method,'POST');
   assert.deepEqual(JSON.parse(createCall.options.body),{
     name:'Riley Sample',email:'riley@example.com',address:'42 Example Street',
-    latitude:'37.33',longitude:'-121.89',password:'A secure example passphrase!'
+    latitude:'37.33',longitude:'-121.89',password:'A secure example passphrase!',officeLocationId:null
   });
   assert.match($('employee-create-status').textContent,/Employee account created/);
   assert.equal($('employee-create-password').value,'');
@@ -95,14 +102,14 @@ test('admin can cancel or confirm permanent employee deletion',async(t)=>{
   await tick();
   assert.match(confirmMessage,/Permanently delete Riley Sample's employee account/);
   assert.equal(calls.some(call=>call.options.method==='DELETE'),false);
-  assert.equal($('employee-list').querySelectorAll('.admin-card').length,1);
+  assert.equal($('employee-list').querySelectorAll('tbody tr:not(.group-row)').length,1);
 
   allowDelete=true;
   findDeleteButton().click();
   await tick();await tick();await tick();
   const deletion=calls.find(call=>call.url==='/api/admin/employees/7');
   assert.equal(deletion.options.method,'DELETE');
-  assert.equal($('employee-list').querySelectorAll('.admin-card').length,0);
+  assert.equal($('employee-list').querySelectorAll('tbody tr:not(.group-row)').length,0);
   assert.match($('employee-list').textContent,/No matching employees found/);
 });
 test('admin card actions surface API errors cleanly',async(t)=>{
@@ -143,4 +150,24 @@ test('admin driver form creates a driver account and refreshes the driver list',
   assert.match($('driver-create-status').textContent,/Driver account created/);
   assert.equal($('driver-create-password').value,'');
   assert.ok(calls.some(call=>call.url==='/api/admin/drivers'&&!call.options?.method));
+});
+
+test('employee map paints every coordinate on one canvas and refreshes without duplicates', async t => {
+  const people = Array.from({length: 1000}, (_, i) => ({
+    userId: i + 1, name: 'Rider ' + i, latitude: 37 + i / 10000, longitude: -122,
+  }));
+  const dots = [];
+  const {w, $, layers} = await setup(t, true, people, () => {});
+  const context = {setTransform(){}, beginPath(){ dots.length = 0; }, moveTo(){}, arc(){ dots.push(1); }, fill(){}, stroke(){}};
+  w.HTMLCanvasElement.prototype.getContext = () => context;
+  $('admin-refresh').click();
+  await tick(); await tick();
+  // One overlay and one canvas, however many employees there are.
+  assert.equal(layers.length, 1);
+  assert.equal(w.document.querySelectorAll('canvas').length, 1);
+  assert.equal(dots.length, 1000);
+  assert.equal($('picker-employee-count').textContent, '1,000 employee locations');
+  $('admin-refresh').click();
+  await tick(); await tick();
+  assert.equal(dots.length, 1000);
 });

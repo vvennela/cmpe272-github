@@ -1,8 +1,10 @@
-from flask import Blueprint, g, render_template, request
+from flask import Blueprint, abort, current_app, g, render_template, request
 
+from backend.repositories import employee_repository
 from backend.routes import json_body
 from backend.routes.auth import require_csrf, roles_required
-from backend.services import admin_service, fleet_planning, gps_tracking
+from backend.services import admin_service, demo_gps, demo_motion, fleet_planning, gps_report, gps_tracking
+from backend.routes.demo import demo_enabled
 
 
 admin_bp = Blueprint("admin", __name__)
@@ -76,6 +78,12 @@ def delete_driver(user_id):
 @roles_required("ADMIN")
 def get_employees():
     return {"employees": admin_service.list_employees(search=request.args.get("q"))}
+
+
+@admin_bp.get("/api/admin/employee-locations")
+@roles_required("ADMIN")
+def employee_locations():
+    return {"locations": employee_repository.map_locations()}, 200, {"Cache-Control": "private, no-store"}
 
 
 # Create a new employee user account and initial rider profile.
@@ -220,6 +228,24 @@ def delete_route(route_id):
 @roles_required("ADMIN")
 def get_monitoring():
     return admin_service.monitoring_overview()
+
+
+@admin_bp.get("/api/admin/routes/<int:route_id>/report")
+@roles_required("ADMIN")
+def get_route_report(route_id):
+    if demo_enabled(current_app.config):
+        demo_motion.tick()
+    return gps_report.route_report(route_id), 200, {"Cache-Control": "no-store"}
+
+
+@admin_bp.post("/api/admin/demo/gps")
+@roles_required("ADMIN")
+def simulate_gps():
+    """Demo builds only: write fresh simulated GPS reports for every in-service route."""
+    if not demo_enabled(current_app.config):
+        abort(404)
+    require_csrf()
+    return demo_gps.simulate()
 
 
 # Return active employees, shuttles, and offices for the fleet planning workflow.

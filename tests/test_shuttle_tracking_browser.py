@@ -5,10 +5,11 @@ browser can be selected with FLEET_CHROMIUM_EXECUTABLE. From the project root:
     python tests/test_shuttle_tracking_browser.py
 
 To also check a deployment, set TRACKING_DEPLOY_BASE_URL to its base URL. The
-deployment check reads an active shuttle route and its pickup ETA. Driver GPS
-and simulated movement run only in the temporary test schema.
+deployment check verifies public schedules, pickup ETA, and signed-out fleet access.
+Set TRACKING_DEPLOY_DEMO_RIDER=1 for the assigned vehicle check on a local demo.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from http.cookiejar import CookieJar
 from importlib.util import find_spec
 import json
 import os
@@ -20,7 +21,8 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
-from urllib.request import ProxyHandler, build_opener
+from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor, ProxyHandler, build_opener
 from zoneinfo import ZoneInfo
 
 from werkzeug.serving import make_server
@@ -32,6 +34,7 @@ from backend.app import create_app
 from backend.database import db
 from backend.models import Employee, PickupLocation, Shuttle, User
 from backend.repositories import route_repository
+from backend.services import demo_motion
 from fleet_postgres import fleet_database
 
 
@@ -194,6 +197,60 @@ class TrackingBrowserTest(unittest.TestCase):
         expect(arrival).to_have_attribute("datetime", estimate["arrivalAt"])
         return estimate
 
+    def test_demo_rider_sees_first_stop_approach(self):
+        from playwright.sync_api import expect
+
+        now = datetime.now(timezone.utc)
+        self.app.config["DEMO_MODE"] = True
+        self.app.config["DEMO_ACCOUNTS"] = {"rider": "approach@example.com"}
+        self.app.test_client().get("/demo/rider")
+        with self.app.app_context():
+            employee = db.session.scalar(db.select(Employee).join(User).where(User.email == "approach@example.com"))
+            route = route_repository.get_route(self.route)
+            employee.pickup_location_id = route.pickup_location_id
+            employee.shuttle_route_id = route.id
+            db.session.commit()
+
+        tick = demo_motion.tick
+        with patch.object(demo_motion, "tick", side_effect=lambda: tick(now)):
+            self.rider.goto(self.base + "/demo/rider")
+            self.rider.get_by_role("tab", name="My shuttle").click()
+            headline = self.rider.locator(".my-shuttle-eta")
+            expect(headline).to_contain_text(re.compile(r"Arrives at Origin in [78] min"))
+            first = headline.inner_text()
+            before = self.rider.request.get(self.base + "/api/map/shuttles").json()["shuttles"][0]
+            now += timedelta(minutes=1)
+            with self.rider.expect_response(lambda r: r.url.endswith("/my-shuttle")):
+                self.rider.clock.fast_forward(60000)
+            expect(headline).not_to_have_text(first)
+            later = headline.inner_text()
+            minutes = lambda message: int(re.search(r"in (\d+) min", message)[1])
+            self.assertEqual(minutes(first) - minutes(later), 1)
+            self.assertEqual(first.split(" · ")[-1], later.split(" · ")[-1])
+            after = self.rider.request.get(self.base + "/api/map/shuttles").json()["shuttles"][0]
+            self.assertNotEqual(before["position"], after["position"])
+
+    def test_route_path_recovers_without_reloading(self):
+        from werkzeug.exceptions import GatewayTimeout
+
+        available = False
+        encoded = "{sfcF~}ahVzOcdCzuA_uC"
+
+        def maps_fixture(path, body):
+            if not available:
+                raise GatewayTimeout()
+            return [{"polyline": {"encodedPolyline": encoded}}]
+
+        self.app.config["MAPS_REQUEST_FIXTURE"] = maps_fixture
+        self.sign_in_rider()
+        self.rider.wait_for_load_state("networkidle")
+        self.assertEqual(self.rider.evaluate("window.testDirectionsPaths"), [])
+        available = True
+        with self.rider.expect_response(lambda r: urlsplit(r.url).path.endswith("/path")) as retry:
+            self.rider.clock.fast_forward(21000)
+        self.assertEqual(retry.value.json()["path"], encoded)
+        self.rider.wait_for_function("p => window.testDirectionsPaths.includes(p)", arg=encoded)
+
     def test_assigned_rider_alert_clears_after_pickup(self):
         from playwright.sync_api import expect
         with self.app.app_context():
@@ -313,8 +370,9 @@ class TrackingBrowserTest(unittest.TestCase):
 class TrackingDeploymentTest(unittest.TestCase):
     def test_tracking_reads_on_deployed_network(self):
         base = os.environ["TRACKING_DEPLOY_BASE_URL"].rstrip("/")
-        host = urlsplit(base).hostname
-        opener = build_opener(ProxyHandler({})) if host in ("localhost", "127.0.0.1", "::1") else build_opener()
+        local = urlsplit(base).hostname in ("localhost", "127.0.0.1", "::1")
+        cookies = HTTPCookieProcessor(CookieJar())
+        opener = build_opener(ProxyHandler({}), cookies) if local else build_opener(cookies)
 
         def read(path):
             with opener.open(base + path, timeout=15) as response:
@@ -324,13 +382,24 @@ class TrackingDeploymentTest(unittest.TestCase):
         routes = read("/api/map/network")["routes"]
         self.assertTrue(routes, "Use a deployment with an active route to check tracking")
         route = routes[0]
-        shuttles = {row["id"]: row for row in read("/api/map/shuttles")["shuttles"]}
-        vehicle = shuttles[route["shuttleId"]]
-        self.assertIn(vehicle["status"], ("live", "stale", "unavailable"))
-        if vehicle["status"] != "unavailable":
-            self.assertIsNotNone(parse_time(vehicle["updatedAt"]).utcoffset())
-            self.assertTrue(-90 <= vehicle["position"]["lat"] <= 90)
-            self.assertTrue(-180 <= vehicle["position"]["lng"] <= 180)
+        with self.assertRaises(HTTPError) as denied:
+            read("/api/map/shuttles")
+        self.assertEqual(denied.exception.code, 401)
+        denied.exception.close()
+        if local and os.environ.get("TRACKING_DEPLOY_DEMO_RIDER") == "1":
+            with opener.open(base + "/demo/rider", timeout=15) as signed_in:
+                self.assertEqual(signed_in.status, 200)
+            assigned = read("/api/employee/my-shuttle")
+            self.assertTrue(assigned["assigned"])
+            route = next(r for r in routes if r["id"] == str(assigned["route"]["id"]))
+            vehicles = read("/api/map/shuttles")["shuttles"]
+            self.assertEqual([v["id"] for v in vehicles], [route["shuttleId"]])
+            vehicle = vehicles[0]
+            self.assertIn(vehicle["status"], ("live", "stale", "unavailable"))
+            if vehicle["status"] != "unavailable":
+                self.assertIsNotNone(parse_time(vehicle["updatedAt"]).utcoffset())
+                self.assertTrue(-90 <= vehicle["position"]["lat"] <= 90)
+                self.assertTrue(-180 <= vehicle["position"]["lng"] <= 180)
         eta = read(f"/api/map/routes/{route['id']}/eta?hubId={route['hubId']}")
         self.assertEqual(str(eta["hubId"]), route["hubId"])
         self.assertIn(eta["status"], ("live", "stale", "unavailable", "arrived", "passed"))

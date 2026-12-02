@@ -5,13 +5,14 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from dotenv import load_dotenv
-from flask import Flask, g, render_template, request
+from flask import Flask, g, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException, ServiceUnavailable
 
 from backend.database import database_url, db
 from backend.routes.admin import admin_bp
 from backend.routes.auth import auth, limiter
 from backend.routes.commute import commute_bp
+from backend.routes.demo import demo_bp
 from backend.routes.employee import employee_bp
 from backend.routes.maps import maps_api
 
@@ -57,6 +58,8 @@ def create_app(config=None):
         GOOGLE_MAPS_API_KEY=os.getenv("GOOGLE_MAPS_API_KEY", ""),
         GOOGLE_MAPS_BROWSER_API_KEY=os.getenv("GOOGLE_MAPS_BROWSER_API_KEY", ""),
         GOOGLE_MAPS_MAP_ID=os.getenv("GOOGLE_MAPS_MAP_ID", "DEMO_MAP_ID"),
+        # Password-less /demo role switching. Local development only; never set in production.
+        DEMO_ACCESS=os.getenv("DEMO_ACCESS", "false").lower() == "true",
     )
 
     app.config.update(config or {})
@@ -68,15 +71,25 @@ def create_app(config=None):
     app.register_blueprint(admin_bp)
     app.register_blueprint(employee_bp)
     app.register_blueprint(commute_bp)
+    app.register_blueprint(demo_bp)
 
     register_api_errors(app)
 
     # Render the splash login gate when anonymous or the dashboard when signed in.
     @app.get("/")
     def dashboard():
-        if getattr(g, "user", None) is None:
+        user = getattr(g, "user", None)
+        if user is None:
             return render_template("splash.html")
+        # Admins do not ride; their home is the operations portal.
+        if user.role == "ADMIN":
+            return redirect(url_for("admin.admin_portal"))
         return render_template("dashboard.html")
+
+    # The homepage. Signed-in users see it too, with a link back to their dashboard.
+    @app.get("/home")
+    def home():
+        return render_template("splash.html")
 
     @app.get("/find-a-hub")
     def hub_finder():

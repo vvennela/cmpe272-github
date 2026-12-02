@@ -100,12 +100,13 @@ def _fleet():
 
 # Return active employees, shuttles, and offices needed to populate the fleet planner UI.
 def inputs():
-    people = db.session.scalars(_roster())
+    people = db.session.execute(_roster().add_columns(Employee.office_location_id)
+                                .outerjoin(Employee, Employee.user_id == User.id))
     vehicles = db.session.scalars(_fleet())
     offices = db.session.scalars(db.select(PickupLocation).filter_by(type="COMPANY", is_active=True)
                                 .order_by(PickupLocation.name, PickupLocation.id))
     company = db.session.get(Company, 1)
-    return {"employees": [{"id": p.id, "name": p.name} for p in people],
+    return {"employees": [{"id": p.id, "name": p.name, "officeId": office_id} for p, office_id in people],
             "shuttles": [{"id": s.id, "name": s.display_name, "capacity": s.capacity}
                          for s in vehicles],
             "destinations": [{"id": p.id, "name": p.name} for p in offices],
@@ -146,13 +147,19 @@ def _office(office_id):
 # Load selected active employees with current assignments and arrival deadlines.
 def _selected_riders(cfg):
     roster = db.session.execute(
-        _roster().add_columns(Employee.pickup_location_id, Employee.shuttle_route_id)
+        _roster().add_columns(Employee.pickup_location_id, Employee.shuttle_route_id, Employee.office_location_id)
         .outerjoin(Employee, Employee.user_id == User.id).where(User.id.in_(cfg["employeeIds"]))
-    )
+    ).all()
+    # A plan carries riders to one campus; never route someone to an office they don't work at.
+    office = cfg["destinationId"]
+    elsewhere = [p.name for p, _, _, office_id in roster if office and office_id and office_id != office]
+    if elsewhere:
+        names = ", ".join(sorted(elsewhere)[:3]) + (f" and {len(elsewhere) - 3} more" if len(elsewhere) > 3 else "")
+        raise BadRequest(f"{names} work at a different office. Remove them or plan for their office.")
     return [{"id": p.id, "name": p.name, "position": _position(p),
                "assignment": [hub_id, route_id],
                "deadline": cfg["deadlines"].get(str(p.id), cfg["endMinute"])}
-              for p, hub_id, route_id in roster]
+              for p, hub_id, route_id, _ in roster]
 
 
 # Load selected active shuttles with configured seat limits and existing schedule bookings.

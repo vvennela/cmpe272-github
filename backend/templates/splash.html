@@ -3,43 +3,51 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Sign in to your ShuttleScope employee or admin portal.">
+  <meta name="description" content="Manage your shuttle fleet, optimize routes, and spend only what ridership needs.">
   <title>ShuttleScope</title>
   {% include '_theme.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='entrance.css') }}">
-  <script defer src="{{ url_for('static', filename='entrance.js') }}"></script>
 </head>
 <body class="entrance-body">
   <main id="splash-gate" aria-labelledby="splash-title">
-    <div class="entrance-photo" aria-hidden="true"></div>
-    <section class="entrance" aria-labelledby="splash-title">
-      <div class="entrance-heading">
-        <h1 id="splash-title">ShuttleScope</h1>
-        <p class="entrance-mission">Make the work commute simpler.</p>
-      </div>
-      <a class="entrance-scroll" href="#sign-in" aria-label="Scroll down to sign in">
-        <span aria-hidden="true">↓</span>
-      </a>
-    </section>
-
-    <section class="entrance-access" aria-labelledby="entrance-access-title">
-      <div class="entrance-access-copy">
-        <h2 id="entrance-access-title">A simpler way to get to work.</h2>
-        <p>Our mission is to make workplace shuttles easier to ride and easier to run. Employees can find a nearby pickup, check how long the walk takes, and see when their shuttle is due before they head out.</p>
-        <p>Shuttle teams can manage routes, vehicles, and rider assignments in one place, so the people planning the service and the people riding it can work from the same schedule.</p>
-        <a class="entrance-action entrance-action-secondary" href="{{ url_for('hub_finder') }}">Find a shuttle hub</a>
-      </div>
-    </section>
-
-    <div id="sign-in" class="entrance-end" tabindex="-1">
-      <header class="entrance-nav">
-        <a class="entrance-nav-brand" href="#splash-gate">ShuttleScope</a>
+    <header class="entrance-nav">
+      <a class="entrance-nav-brand" href="{{ url_for('home') }}">ShuttleScope</a>
+      <div class="entrance-actions">
+        {% if not current_user %}
         <nav class="entrance-actions" aria-label="Choose your sign-in portal">
           <a class="entrance-action entrance-action-primary" href="{{ url_for('auth.login', portal='employee') }}">Employee sign in</a>
           <a class="entrance-action entrance-action-secondary" href="{{ url_for('auth.login', portal='admin') }}">Admin sign in</a>
         </nav>
-      </header>
-    </div>
+        {% endif %}
+        {% if demo_enabled %}
+        {# Demo builds: open the rider view; the dashboard's "Viewing as" control switches roles. #}
+        <a class="entrance-action {{ 'entrance-action-primary' if current_user else 'entrance-action-secondary' }}" href="{{ url_for('demo.start') }}">Open dashboard</a>
+        {% elif current_user %}
+        <a class="entrance-action entrance-action-primary" href="{{ url_for('dashboard') }}">Open dashboard</a>
+        {% endif %}
+      </div>
+    </header>
+
+    <section class="entrance" aria-labelledby="splash-title">
+      <div class="entrance-photo" aria-hidden="true"></div>
+      <div class="entrance-heading">
+        <h1 id="splash-title">ShuttleScope</h1>
+        <p class="entrance-mission">Make the work commute simpler.</p>
+      </div>
+    </section>
+
+    <section class="entrance-features" aria-label="What ShuttleScope does">
+      <ul>
+        <li><h2>Manage your shuttle fleet</h2><p>Vehicles, drivers, routes, and riders in one place.</p></li>
+        <li><h2>Optimize fleet routes</h2><p>Plan pickups around where your employees live.</p></li>
+        <li><h2>Spend only what you need</h2><p>Match vehicles and seats to real ridership.</p></li>
+      </ul>
+    </section>
+
+    <footer class="entrance-footer">
+      <span>ShuttleScope</span>
+      <span>Times shown in Pacific time</span>
+    </footer>
   </main>
 </body>
 </html>

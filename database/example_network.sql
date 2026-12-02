@@ -4,6 +4,7 @@ DECLARE
     vehicle bigint;
     hub bigint;
     trip bigint;
+    office pickup_locations%ROWTYPE;
     employee_one bigint;
     employee_two bigint;
 BEGIN
@@ -35,12 +36,20 @@ BEGIN
         'BART multi-level garage & surface lot: $3.00/day weekdays 4:00 AM–3:00 PM (Clipper, BART app, or kiosk; free evenings & weekends). Access via Berryessa Station Way off Berryessa Rd.',
         'BikeLink eLockers ($0.05/hr) and outdoor public bike racks near the main station concourse entrance on Berryessa Station Way.'
     );
-    INSERT INTO shuttle_routes (shuttle_id, pickup_location_id, departure_time, arrival_time, route_type)
-    VALUES (vehicle, hub, '07:30', '08:25', 'BUS') RETURNING id INTO trip;
-    INSERT INTO route_stops (shuttle_route_id, name, address, latitude, longitude, stop_order) VALUES
-        (trip, 'Lawrence Station', '137 San Zeno Way, Sunnyvale, CA', 37.3708, -121.9970, 1),
-        (trip, 'Santa Clara Station', '1001 Railroad Ave, Santa Clara, CA', 37.3532, -121.9364, 2),
-        (trip, 'San José office', '4th St and San Fernando St, San Jose, CA', 37.3361, -121.8856, 3);
+    INSERT INTO company (id, name, address, latitude, longitude)
+    VALUES (1, 'Meta HQ', '1 Meta Way, Menlo Park, CA 94025', 37.4813512, -122.1621210)
+    ON CONFLICT (id) DO NOTHING;
+    INSERT INTO pickup_locations (type, name, address, latitude, longitude)
+    SELECT 'COMPANY', name, address, latitude, longitude FROM company WHERE id = 1
+    RETURNING * INTO office;
+
+    INSERT INTO shuttle_routes (shuttle_id, pickup_location_id, destination_location_id, departure_time, arrival_time, route_type)
+    VALUES (vehicle, hub, office.id, '07:30', '08:32', 'BUS') RETURNING id INTO trip;
+    INSERT INTO route_stops (shuttle_route_id, name, address, latitude, longitude, stop_order, arrival_time, departure_time) VALUES
+        (trip, 'Lawrence Station', '137 San Zeno Way, Sunnyvale, CA', 37.3708, -121.9970, 1, '07:39', '07:40'),
+        (trip, 'Santa Clara Station', '1001 Railroad Ave, Santa Clara, CA', 37.3532, -121.9364, 2, '07:54', '07:55');
+    INSERT INTO route_stops (shuttle_route_id, pickup_location_id, name, address, latitude, longitude, stop_order, arrival_time)
+    VALUES (trip, office.id, office.name, office.address, office.latitude, office.longitude, 3, '08:32');
 
         -- Demo accounts use reserved example.test addresses and an unusable password hash.
         INSERT INTO users (name, address, latitude, longitude, password_hash, email, role)

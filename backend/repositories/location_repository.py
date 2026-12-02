@@ -25,6 +25,7 @@ def get_location(location_id):
             selectinload(PickupLocation.origin_routes),
             selectinload(PickupLocation.destination_routes),
             selectinload(PickupLocation.employees),
+            selectinload(PickupLocation.office_employees),
             selectinload(PickupLocation.route_stops),
         )
         .where(PickupLocation.id == location_id)

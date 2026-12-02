@@ -87,6 +87,7 @@ def serialize_employee_user(user):
     emp = user.employee
     hub = emp.pickup_location if emp else None
     route = emp.shuttle_route if emp else None
+    office = emp.office if emp else None
     return {
         "userId": user.id,
         "employeeId": emp.id if emp else None,
@@ -101,4 +102,6 @@ def serialize_employee_user(user):
         "pickupLocationName": hub.name if hub else None,
         "shuttleRouteId": emp.shuttle_route_id if emp else None,
         "shuttleRouteName": route.display_name if route else None,
+        "officeLocationId": emp.office_location_id if emp else None,
+        "officeName": office.name if office else None,
     }

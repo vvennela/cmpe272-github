@@ -120,8 +120,9 @@ def _drive_times(points, traffic_minute):
     coordinates = [{"lat": lat, "lng": lng} for lat, lng in points]
     if len(points) <= 27 and current_app.config.get("GOOGLE_MAPS_API_KEY"):
         try:
+            # ETAs refresh constantly; a quick distance estimate beats waiting on a slow provider.
             routes = google_maps.compute_routes(coordinates[0], coordinates[-1], intermediate=coordinates[1:-1],
-                                               leg_durations=True)
+                                               leg_durations=True, timeout=3)
         except HTTPException:
             routes = []
         if routes:
@@ -181,6 +182,14 @@ def pickup_eta(route, rows, hub_id, now):
         return result
 
     arrival = max(now, _departure_from(current, reached_at)) if at_current else now
+    simulated, reported_at = current_app.extensions.get("demo_stop_arrivals", ({}, None))
+    target = remaining[-1]
+    expected = simulated.get((route["route_id"], target.hub_id, target.order))
+    if expected and reported_at == utc(route["last_updated_at"]):
+        result.update(arrivalAt=max(now, expected).isoformat(), source="demo_motion",
+                      remainingStops=[{"name": s.name, "hubId": str(s.hub_id) if s.hub_id is not None else None}
+                                      for s in remaining])
+        return result
     durations, source, routes = _travel_times(position, remaining, now)
     for stop, seconds in zip(remaining, durations):
         arrival += timedelta(seconds=seconds)

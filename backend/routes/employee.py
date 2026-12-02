@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 
-from flask import Blueprint, g
+from flask import Blueprint, current_app, g
 
 from backend.routes import json_body
 from backend.routes.auth import login_required, require_csrf
-from backend.services import employee_service
+from backend.routes.demo import demo_enabled
+from backend.services import demo_motion, employee_service
 
 
 employee_bp = Blueprint("employee", __name__, url_prefix="/api/employee")
@@ -35,6 +36,14 @@ def put_home_address():
 
 
 # Return an arrival alert when the rider's assigned shuttle is within 5 minutes of pickup.
+@employee_bp.get("/my-shuttle")
+@login_required
+def my_shuttle():
+    if demo_enabled(current_app.config):
+        demo_motion.tick()
+    return employee_service.my_shuttle(g.user, datetime.now(timezone.utc)), 200, {"Cache-Control": "no-store"}
+
+
 @employee_bp.get("/arrival-alert")
 @login_required
 def arrival_alert():

@@ -56,6 +56,7 @@ def get_user_with_employee(user_id):
         db.select(User)
         .options(
             joinedload(User.employee).joinedload(Employee.pickup_location),
+            joinedload(User.employee).joinedload(Employee.office),
             joinedload(User.employee).joinedload(Employee.shuttle_route),
         )
         .where(User.id == user_id)

@@ -16,6 +16,7 @@ def list_employees(*, search=None, include_inactive=True):
         db.select(User)
         .options(
             joinedload(User.employee).joinedload(Employee.pickup_location),
+            joinedload(User.employee).joinedload(Employee.office),
             joinedload(User.employee).joinedload(Employee.shuttle_route).joinedload(ShuttleRoute.shuttle),
             joinedload(User.employee).joinedload(Employee.shuttle_route).joinedload(ShuttleRoute.driver),
         )
@@ -33,6 +34,13 @@ def list_employees(*, search=None, include_inactive=True):
             )
         )
     return db.session.execute(stmt.order_by(User.name, User.id)).unique().scalars().all()
+
+
+def map_locations():
+    coordinates = db.select(User.latitude, User.longitude).where(
+        User.role == "EMPLOYEE", User.latitude.is_not(None), User.longitude.is_not(None),
+    ).order_by(User.id)
+    return [{"lat": float(lat), "lng": float(lng)} for lat, lng in db.session.execute(coordinates)]
 
 
 def get_employee_by_user_id(user_id):

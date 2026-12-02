@@ -1,4 +1,8 @@
+import copy
 import json
+import threading
+import time
+from collections import OrderedDict
 from http.client import HTTPException, HTTPSConnection
 
 from flask import current_app
@@ -17,7 +21,44 @@ PLACE_TYPES = {
 }
 
 
-def google_post(host, path, body, fields, result_key):
+# Identical Google requests within these windows reuse the earlier answer instead of another
+# network round trip. Places barely change; routes are kept short because traffic does.
+CACHE_SECONDS = {
+    "/v1/places:searchText": 24 * 3600,
+    "/v1/places:searchNearby": 30 * 60,
+    "/directions/v2:computeRoutes": 2 * 60,
+}
+CACHE_LIMIT = 512
+
+
+class _ResponseCache:
+    """Small per-app LRU of successful Google responses, safe across request threads."""
+
+    def __init__(self):
+        self.items = OrderedDict()
+        self.lock = threading.Lock()
+
+    def get(self, key):
+        with self.lock:
+            hit = self.items.get(key)
+            if hit is None or hit[0] < time.monotonic():
+                return None
+            self.items.move_to_end(key)
+            return copy.deepcopy(hit[1])
+
+    def put(self, key, value, seconds):
+        with self.lock:
+            self.items[key] = (time.monotonic() + seconds, copy.deepcopy(value))
+            self.items.move_to_end(key)
+            while len(self.items) > CACHE_LIMIT:
+                self.items.popitem(last=False)
+
+
+def _cache():
+    return current_app.extensions.setdefault("google_maps_cache", _ResponseCache())
+
+
+def google_post(host, path, body, fields, result_key, *, timeout=8, cache_seconds=None):
     """Send a field-masked POST request to Google Maps Platform and normalize error status codes."""
     fixture = current_app.config.get("MAPS_REQUEST_FIXTURE")
     if fixture is not None:
@@ -25,7 +66,11 @@ def google_post(host, path, body, fields, result_key):
     key = current_app.config["GOOGLE_MAPS_API_KEY"]
     if not key:
         raise ServiceUnavailable("Google Maps is not configured.")
-    connection = HTTPSConnection(host, timeout=8)
+    ttl = cache_seconds or CACHE_SECONDS.get(path)
+    cache_key = (host, path, fields, json.dumps(body, sort_keys=True)) if ttl else None
+    if cache_key and (cached := _cache().get(cache_key)) is not None:
+        return cached
+    connection = HTTPSConnection(host, timeout=timeout)
     try:
         connection.request("POST", path, body=json.dumps(body), headers={
             "Content-Type": "application/json",
@@ -67,6 +112,9 @@ def google_post(host, path, body, fields, result_key):
     items = data.get(result_key, []) if isinstance(data, dict) else None
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         raise BadGateway("Invalid Google Maps response.")
+    needs_path = "routes.polyline" in fields
+    if cache_key and (not needs_path or (items and (items[0].get("polyline") or {}).get("encodedPolyline"))):
+        _cache().put(cache_key, items, ttl)
     return items
 
 
@@ -80,7 +128,7 @@ def waypoint(position):
 # Call the Google Routes computeRoutes API for walking, cycling, transit, or driving.
 def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimize=False,
                    alternatives=False, steps=False, arrival_time=None, transit_modes=(), departure_time=None,
-                   leg_durations=False):
+                   leg_durations=False, timeout=8, cache_seconds=None):
     body = {"origin": waypoint(origin), "destination": waypoint(destination), "travelMode": mode}
     fields = ROUTE_FIELDS
     if mode == "DRIVE":
@@ -104,7 +152,8 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
     if steps:
         body.update(languageCode="en-US", units="METRIC")
         fields += ",routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.travelMode,routes.legs.steps.staticDuration"
-    return google_post("routes.googleapis.com", "/directions/v2:computeRoutes", body, fields, "routes")
+    return google_post("routes.googleapis.com", "/directions/v2:computeRoutes", body, fields, "routes",
+                       timeout=timeout, cache_seconds=cache_seconds)
 
 
 # Resolve a street address via Google Places Text Search into coordinates and formatted address.
@@ -133,6 +182,26 @@ def geocode_address(address):
         "lng": longitude,
         "formattedAddress": places[0].get("formattedAddress") or address,
     }
+
+
+def search_places(query):
+    """Up to five address or place matches with coordinates, for type-ahead lookup.
+
+    Uses a short timeout: a suggestion that arrives late is worse than none.
+    """
+    body = {"textQuery": query.strip(), "maxResultCount": 5, "regionCode": "us",
+            "locationBias": {"circle": {"center": {"latitude": 37.55, "longitude": -122.05}, "radius": 50000}}}
+    places = google_post("places.googleapis.com", "/v1/places:searchText", body,
+                         "places.displayName,places.formattedAddress,places.location", "places", timeout=4)
+    results = []
+    for place in places:
+        location = place.get("location") or {}
+        lat, lng = location.get("latitude"), location.get("longitude")
+        if type(lat) not in (int, float) or type(lng) not in (int, float):
+            continue
+        results.append({"label": (place.get("displayName") or {}).get("text") or place.get("formattedAddress"),
+                        "detail": place.get("formattedAddress") or "", "lat": lat, "lng": lng, "source": "google"})
+    return results
 
 
 def resolve_coordinates(address, lat_raw, lng_raw):

@@ -118,11 +118,16 @@ def account_page(mode="login", errors=None, message=None, status=200):
 
 
 # Establish a permanent authenticated session after login and redirect to dashboard.
-def signed_in(user, destination="dashboard"):
+def start_session(user):
+    """Replace any previous session state with a fresh signed-in session and CSRF token."""
     session.clear()
     session["user_id"] = user.id
     session.permanent = True
     csrf_token()
+
+
+def signed_in(user, destination="dashboard"):
+    start_session(user)
     if wants_json():
         return jsonify(redirect=url_for(destination))
     return redirect(url_for(destination), code=303)
@@ -135,7 +140,7 @@ def load_user():
     # APIs that don't use identity shouldn't require an account-table query.
     user_id = session.get("user_id")
     if user_id is not None and (
-        request.path == "/api/map/shuttles"
+        request.path in ("/api/map/shuttles", "/api/map/places")
         or not request.path.startswith(("/static/", "/api/map/"))
     ):
         try:

@@ -11,6 +11,12 @@ curl -fsS http://localhost:5273/readyz
 
 The readiness check should return `"status":"ok"`. Open [the splash page](http://localhost:5273/) and use the down arrow to reach the sign-in controls. The demo uses its own PostgreSQL database and runs on this computer. The default mode uses sample Maps results and simulated GPS, so the walkthrough needs neither Google keys nor access to the laptop’s location. Build the images before class if classroom Wi-Fi is unreliable.
 
+### Fastest way: no sign-in
+
+Open [localhost:5273/demo](http://localhost:5273/demo). It signs you in as the demo rider without a password. The **Viewing as Rider · Admin · Driver** switch in the banner under the header changes roles instantly and keeps you on the same page when that role can see it (riders are sent to the dashboard from admin pages). You can also go straight to [/demo/admin](http://localhost:5273/demo/admin) or [/demo/driver](http://localhost:5273/demo/driver). These links exist only in the demo app (`DEMO_MODE`); the regular server returns 404 for them.
+
+### Signing in with passwords
+
 | Role | Sign-in page | Email |
 | --- | --- | --- |
 | Employee | [Employee sign in](http://localhost:5273/login/employee) | `demo.rider@example.com` |
@@ -22,8 +28,8 @@ Use `ShuttleScope-Demo-272` for these local sample accounts. The employee and ad
 ## Walkthrough for class
 
 1. **Splash and nearest hub.** Start at the splash page and use the down arrow. Open **Find a shuttle hub** and enter `600 W Evelyn Ave, Mountain View, CA`. Point out the Sunnyvale match, the sample walking estimate, and the route destination. The finder labels the timetable when no later departures are scheduled that day.
-2. **Rider dashboard.** Sign in as the demo rider. In the network, select **Sunnyvale Transit Center** and show the 7:30 AM pickup, 8:25 AM arrival, ordered stops, and available seats. Open **Nearby parking** or its transit, café, and restaurant tabs. In **Directions to your hub**, enter the sample address and click **Get directions**. Use **View route on map** to show the path on the sample diagram. In **Plan your multimodal commute**, leave the defaults and click **Plan my commute** to show the walk and company-shuttle legs.
-3. **Driver GPS and rider alert.** In the admin tab, open **Share shuttle GPS**, select **Sunnyvale Campus Shuttle**, and click **Start simulated GPS**. Switch to the rider tab and look under **Your saved home & assignment** for the near-arrival alert. At Sunnyvale, the schedule also shows the reported position and ETA. The dashboard polls every ten seconds. Switch back and click **Stop sharing** when finished. Explain that the feed is simulated and the app processes it through the normal GPS and rider-alert endpoints.
+2. **Rider dashboard.** Select **Sunnyvale Transit Center** in **Pickup & schedule** to see the departure, office arrival, stops, and seats. The sample map connects stops with dashed lines. In live Google Maps mode, the map replaces these lines with road paths as they load and retries unavailable paths automatically.
+3. **Shuttle tracking.** Open **My shuttle** to watch the demo rider’s pickup countdown. Use **Show on map** to find the shuttle marker. The simulation advances on the dashboard’s ten-second polls and continues through pickup to the office.
 4. **Fleet management and publication.** Open **Admin portal** and point out the fleet, pickup locations, routes, company destination, and employee assignments. Under **Morning fleet planning**, keep the default roster, vehicles, and arrival window, then click **Compare fleet plans**. Contrast **Consolidated service** with **Shorter rider trips** and expand **Routes, pickup times and assignments**. To demonstrate persistence, choose a plan that serves Demo Rider, click **Publish selected plan**, and refresh the rider dashboard. The assignment panel shows the published route and pickup time. Do this after the GPS segment because publishing can change the rider’s assignment. For practice, you can stop at the comparison.
 5. **Engineering wrap-up.** The browser calls a Flask API backed by PostgreSQL. Automated coverage includes account and role access, routing with provider fixtures, fleet publication, and GPS updates through rider alerts. Jenkins runs the frontend and backend suites, including Chromium acceptance checks.
 
