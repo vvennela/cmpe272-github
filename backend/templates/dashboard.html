@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+  {% if config.GOOGLE_MAPS_BROWSER_API_KEY %}<link rel="preconnect" href="https://maps.googleapis.com"><link rel="preconnect" href="https://maps.gstatic.com" crossorigin>{% endif %}
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="description" content="Find your pickup hub and explore the ShuttleScope Bay Area shuttle network.">
@@ -10,6 +11,7 @@
   {% if current_user and current_user.role == 'ADMIN' %}<script defer src="{{ url_for('static', filename='employee_map.js') }}"></script>{% endif %}
   <script defer src="{{ url_for('static', filename='tabs.js') }}"></script>
   <script defer src="{{ url_for('static', filename='address_search.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='distance.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard_core.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard_map.js') }}"></script>
   <script defer src="{{ url_for('static', filename='dashboard_network.js') }}"></script>
@@ -72,7 +74,10 @@
 
         <section class="map-panel" aria-labelledby="map-heading">
           <div class="map-heading"><div><h2 id="map-heading" tabindex="-1">Your shuttle network</h2></div><div class="map-actions"><button type="button" id="retry-map" class="button secondary compact" hidden disabled>Retry map</button><button type="button" id="fit-map" disabled class="button secondary compact">View all</button></div></div>
-          <div id="map"{% if config['DEMO_SAMPLE_MAPS'] %} class="demo-network-map"{% endif %} data-demo-map="{{ 'true' if config['DEMO_SAMPLE_MAPS'] else 'false' }}" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="{{ "Sample shuttle network and positions" if config['DEMO_SAMPLE_MAPS'] else "Interactive Google map of pickup hubs, shuttle stops, reported shuttle positions and directions" }}" role="region"><p class="map-placeholder">Loading map…</p></div>
+          <div class="rider-map-frame">
+          <div id="map"{% if current_user and current_user.role == 'EMPLOYEE' and current_user.employee %} data-rider-hub="{{ current_user.employee.pickup_location_id or '' }}" data-rider-route="{{ current_user.employee.shuttle_route_id or '' }}"{% endif %}{% if config['DEMO_SAMPLE_MAPS'] %} class="demo-network-map"{% endif %} data-demo-map="{{ 'true' if config['DEMO_SAMPLE_MAPS'] else 'false' }}" data-browser-key="{{ config['GOOGLE_MAPS_BROWSER_API_KEY'] }}" data-map-id="{{ config['GOOGLE_MAPS_MAP_ID'] }}" aria-label="{{ "Sample shuttle network and positions" if config['DEMO_SAMPLE_MAPS'] else "Interactive Google map of pickup hubs, shuttle stops, reported shuttle positions and directions" }}" role="region"><p class="map-placeholder">Loading map…</p></div>
+          {% if not config['DEMO_SAMPLE_MAPS'] %}<div id="network-preview" class="demo-network-map network-preview" aria-label="Shuttle network preview"><p class="map-placeholder">Loading shuttle network…</p></div>{% endif %}
+          </div>
           <p id="map-status" class="map-status" role="status"></p>
           <div class="map-legend">{% if current_user and current_user.role == 'ADMIN' %}<span><i class="legend-dot employee-dot" aria-hidden="true"></i><span id="network-employee-count">Employee locations</span></span>{% endif %}<span><i class="legend-badge hub-marker" aria-hidden="true">H</i>Pickup hub</span><span><i class="legend-dot stop-dot" aria-hidden="true"></i>Route stop</span><span><i class="legend-badge shuttle-marker" aria-hidden="true"><img src="{{ url_for('static', filename='assets/logo.svg') }}" alt=""></i>Shuttle (grey: no GPS report in 2 min)</span><span><i class="legend-route" aria-hidden="true"></i>Shuttle route</span></div>
           <p class="map-disclaimer">Routes follow roads when available, otherwise straight lines between stops · Positions refresh every 10 s</p>
@@ -99,12 +104,11 @@
       </div>
       <p id="commute-guest-note" class="muted">Sign in to see your assignment</p>
       <div id="commute-authenticated" hidden>
-        <div class="commute-grid">
           <div class="commute-profile-area">
             <section id="my-shuttle-live" class="my-shuttle" aria-live="polite"><p class="muted">Loading your shuttle…</p></section>
             <h3 class="form-heading">Assignment</h3>
             <div id="employee-assignment" class="route-notes"></div>
-            <h3 class="form-heading">Nearest hub to home</h3>
+            <h3 class="form-heading">Recommended pickup near home</h3>
             <div id="home-nearest-hub" class="route-notes"><p class="muted">Save your home address to see it.</p></div>
             <h3 class="form-heading">Home address</h3>
             <form id="home-address-form" class="admin-form" novalidate>
@@ -133,44 +137,6 @@
               </form>
             </details>
           </div>
-          <details class="commute-planner-area">
-            <summary><h3>Plan a multimodal trip</h3><span class="muted">Walk, bus, BART and shuttle combined</span></summary>
-            <form id="commute-plan-form" class="admin-form" novalidate>
-              <div class="coordinate-fields">
-                <div>
-                  <label for="commute-time-mode">Schedule constraint</label>
-                  <select id="commute-time-mode">
-                    <option value="arrive_by">Arrive by</option>
-                    <option value="depart_at">Depart at</option>
-                  </select>
-                </div>
-                <div>
-                  <label for="commute-target-time">Target time (Pacific)</label>
-                  <input id="commute-target-time" type="time" value="09:00">
-                </div>
-              </div>
-              <label for="commute-service-date">Travel date (defaults to today in California)</label>
-              <input id="commute-service-date" type="date">
-              <label for="commute-preference">Rank options by</label>
-              <select id="commute-preference">
-                <option value="fastest">Fastest commute</option>
-                <option value="fewest_transfers">Fewest transfers</option>
-                <option value="least_walking">Least walking</option>
-              </select>
-              <fieldset class="travel-modes">
-                <legend>Included transportation modes</legend>
-                <label><input type="checkbox" name="commuteMode" value="WALK" checked> Walk</label>
-                <label><input type="checkbox" name="commuteMode" value="BUS" checked> Bus</label>
-                <label><input type="checkbox" name="commuteMode" value="BART" checked> BART</label>
-                <label><input type="checkbox" name="commuteMode" value="SHUTTLE" checked> Company shuttle</label>
-                <label><input type="checkbox" name="commuteMode" value="DRIVE"> Drive</label>
-              </fieldset>
-              <p id="commute-plan-status" class="directions-help" role="status"></p>
-              <button id="plan-commute-btn" type="submit" class="button primary">Plan my commute</button>
-            </form>
-            <div id="commute-results" class="admin-list"><p class="empty">Choose your preferences and click Plan my commute.</p></div>
-          </details>
-        </div>
       </div>
     </div>
   </section>

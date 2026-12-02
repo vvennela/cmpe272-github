@@ -48,10 +48,6 @@ def parse_time(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def gps(point):
-    return {"latitude": point[0], "longitude": point[1], "accuracy": 5}
-
-
 def seed_trip(app, password):
     # This shuttle is already late, so its ETA must change with progress.
     now = datetime.now(ZoneInfo("America/Los_Angeles"))
@@ -107,10 +103,8 @@ class TrackingBrowserTest(unittest.TestCase):
         playwright = self.enterContext(sync_playwright())
         browser = playwright.chromium.launch(executable_path=os.environ.get("FLEET_CHROMIUM_EXECUTABLE"))
         self.addCleanup(browser.close)
-        self.device = browser.new_context(permissions=["geolocation"], geolocation=gps(ORIGIN))
-        self.addCleanup(self.device.close)
-        self.device.route("https://**/*", lambda route: route.abort())
-        self.driver = self.device.new_page()
+        self.device = playwright.request.new_context(base_url=self.base)
+        self.addCleanup(self.device.dispose)
         passenger = browser.new_context()
         self.addCleanup(passenger.close)
         passenger.route("https://**/*", lambda route: route.abort())
@@ -129,12 +123,12 @@ class TrackingBrowserTest(unittest.TestCase):
         self.rider.clock.install()
         self.row = self.rider.locator(f'#shuttle-tracking [data-route-id="{self.route}"]')
 
-    def sign_in(self, page, email):
+    def sign_in(self, page, email, destination="/"):
         page.goto(self.base + "/login")
         page.get_by_label("Email").fill(email)
         page.get_by_label("Password", exact=True).fill(self.password)
         page.locator("#account-submit").click()
-        page.wait_for_url(self.base + "/")
+        page.wait_for_url(self.base + destination)
 
     def sign_in_rider(self):
         with self.app.app_context():
@@ -149,23 +143,27 @@ class TrackingBrowserTest(unittest.TestCase):
         self.sign_in(self.rider, "rider@example.com")
         self.rider.goto(f"{self.base}/?hub={self.hub}")
 
-    def sign_in_driver(self):
-        self.sign_in(self.driver, "driver@example.com")
-        self.driver.goto(self.base + "/driver/tracking")
-        self.driver.locator("#tracking-route").select_option(str(self.route))
+    def sign_in_device(self):
+        def csrf(page):
+            return re.search(r'name="csrf_token" value="([^"]+)"', page.text()).group(1)
+
+        login = self.device.get("/login")
+        signed_in = self.device.post("/login", form={"email": "driver@example.com", "password": self.password,
+                                                     "csrf_token": csrf(login)})
+        self.assertTrue(signed_in.ok)
+        self.assertEqual(urlsplit(signed_in.url).path, "/home")
+        self.device_csrf = csrf(signed_in)
+        self.trip_started_at = datetime.now(timezone.utc).isoformat()
+
+    def device_event(self, **fields):
+        response = self.device.post(self.position_path, headers={"X-CSRF-Token": self.device_csrf},
+                                    data={"routeId": self.route, "tripStartedAt": self.trip_started_at, **fields})
+        self.assertEqual(response.status, 200, response.text())
 
     def send_fix(self, coords, start=False):
-        def matches(response):
-            if urlsplit(response.url).path != self.position_path:
-                return False
-            body = response.request.post_data_json or {}
-            return body.get("latitude") == coords[0] and body.get("longitude") == coords[1]
         if start:
-            self.driver.locator("#tracking-start").click()
-            self.driver.locator("#tracking-stop:enabled").wait_for()
-        with self.driver.expect_response(matches) as posted:
-            self.device.set_geolocation(gps(coords))
-        self.assertEqual(posted.value.status, 200, posted.value.text())
+            self.device_event(action="start")
+        self.device_event(latitude=coords[0], longitude=coords[1], observedAt=datetime.now(timezone.utc).isoformat())
 
     def poll(self, eta=False):
         # Advance the rider's timer, leaving device GPS and the server clock real.
@@ -263,7 +261,7 @@ class TrackingBrowserTest(unittest.TestCase):
         self.sign_in(self.rider, "rider@example.com")
         self.rider.goto(f"{self.base}/?hub={self.hub}")
         alert = self.rider.locator("#arrival-alert")
-        self.sign_in_driver()
+        self.sign_in_device()
         self.send_fix(ORIGIN, start=True)
 
         near_hub = (TARGET[0], TARGET[1] - 0.002)
@@ -285,45 +283,25 @@ class TrackingBrowserTest(unittest.TestCase):
         expect(self.row).to_contain_text("Already passed this pickup hub")
         expect(alert).to_be_hidden()
 
-    def test_driver_retries_after_losing_the_start_response(self):
-        from playwright.sync_api import expect
+    def test_repeated_device_start_keeps_reporting_the_same_trip(self):
         self.sign_in_rider()
-        self.sign_in_driver()
-        self.device.set_geolocation(gps(TRANSFER))
-        starts = []
-
-        def lose_response(route):
-            response = route.fetch()
-            starts.append((route.request.post_data_json, response.status))
-            route.abort()
-
-        self.driver.route("**" + self.position_path, lose_response, times=1)
-        start = self.driver.locator("#tracking-start")
-        start.click()
-        expect(self.driver.locator("#tracking-status")).to_contain_text("Start sharing to retry")
-        expect(self.driver.locator("#tracking-stop")).to_be_enabled()
-        expect(self.driver.locator("#tracking-route")).to_be_disabled()
-        self.assertEqual(starts[0][1], 200)
-        with self.driver.expect_response(lambda r: urlsplit(r.url).path == self.position_path
-                                         and r.request.post_data_json.get("action") == "start") as retry:
-            start.click()
-        self.assertTrue(retry.value.ok)
-        self.assertEqual(retry.value.request.post_data_json, starts[0][0])
+        self.sign_in_device()
+        self.device_event(action="start")
         self.send_fix(TRANSFER)
+        self.device_event(action="start")
         self.poll()
         self.check_marker(TRANSFER)
-        self.send_fix((37.38, -122.005))  # Between the transfer stop and the selected pickup.
         self.send_fix(TARGET)
         self.poll()
-        expect(self.row).to_contain_text(re.compile("at this pickup hub", re.I))
         self.check_marker(TARGET)
+        self.device_event(action="stop")
 
     def test_driver_gps_updates_selected_hub_eta_and_marker(self):
         from playwright.sync_api import expect
         self.sign_in_rider()
         expect(self.row).to_contain_text(re.compile("position unavailable", re.I))
         self.check_marker(None)
-        self.sign_in_driver()
+        self.sign_in_device()
         self.send_fix(ORIGIN, start=True)
         initial = self.check_live_eta()
         self.check_marker(ORIGIN)
@@ -357,10 +335,7 @@ class TrackingBrowserTest(unittest.TestCase):
         self.send_fix(OFFICE)
         self.poll()
         expect(self.row).to_contain_text(re.compile("passed this pickup hub", re.I))
-        with self.driver.expect_response(lambda r: urlsplit(r.url).path == self.position_path
-                                         and r.request.post_data_json.get("action") == "stop") as stopped:
-            self.driver.locator("#tracking-stop").click()
-        self.assertTrue(stopped.value.ok)
+        self.device_event(action="stop")
         self.poll()
         expect(self.row).to_contain_text(re.compile("position unavailable", re.I))
         self.check_marker(None)

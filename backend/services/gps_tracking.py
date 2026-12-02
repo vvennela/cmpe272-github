@@ -12,16 +12,6 @@ from backend.services.shuttle_tracking import STALE_AFTER, STOP_RADIUS_KM, utc
 from backend.services.validation import parse_id
 
 
-# Return active shuttle routes the actor is allowed to stream GPS positions for.
-def available_routes(actor):
-    query = db.select(ShuttleRoute).join(Shuttle, Shuttle.id == ShuttleRoute.shuttle_id).where(
-        Shuttle.is_active.is_(True), ShuttleRoute.is_active.is_(True),
-    )
-    if actor.role == "DRIVER":
-        query = query.where(ShuttleRoute.driver_user_id == actor.id)
-    return db.session.scalars(query.order_by(ShuttleRoute.departure_time, ShuttleRoute.id)).all()
-
-
 # Parse an ISO-8601 timezone-aware timestamp and reject readings ahead of server time.
 def _timestamp(data, key, now):
     try:

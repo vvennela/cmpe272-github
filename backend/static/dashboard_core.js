@@ -6,7 +6,6 @@
 
   const theme = getComputedStyle(document.documentElement);
   const color = (name) => theme.getPropertyValue(`--${name}`).trim();
-  const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
   const fixClock = new Intl.DateTimeFormat('en-US', {
     month: 'short',
@@ -89,7 +88,6 @@
     $,
     text,
     color,
-    number,
     time,
     timestamp,
     distanceKm,
@@ -119,7 +117,6 @@
       shuttles: new Map(),
       handlers: new WeakMap(),
       origin: null,
-      itineraryPath: null,
       info: null,
     },
     tracking: {

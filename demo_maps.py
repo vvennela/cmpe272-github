@@ -2,6 +2,7 @@
 
 from werkzeug.exceptions import BadRequest
 
+from backend.routes.demo import DEMO_RIDER_HOME
 from backend.services.integrations.transit_adapter import estimate_segment
 
 SAMPLE_ADDRESS = "600 W Evelyn Ave, Mountain View, CA"
@@ -11,6 +12,8 @@ SAMPLE_WARNING = "Class demo estimate. This sample is not for navigation."
 
 def geocode(address):
     text = address.casefold().strip()
+    if text.startswith("1 washington sq"):
+        return {"lat": DEMO_RIDER_HOME[1], "lng": DEMO_RIDER_HOME[2]}
     if text.startswith("600 w evelyn ave"):
         return SAMPLE_ORIGIN
     if text.startswith("121 w evelyn ave") or text == "sunnyvale transit center":

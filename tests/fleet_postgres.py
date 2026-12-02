@@ -30,6 +30,7 @@ def fleet_database():
             schema_sql = Path(__file__).resolve().parents[1] / "database" / "schema.sql"
             with scoped_engine.begin() as connection:
                 connection.exec_driver_sql(schema_sql.read_text())
+                connection.exec_driver_sql((schema_sql.parent / "migrations/009_shuttle_utilization.sql").read_text())
             yield scoped_url.render_as_string(hide_password=False)
         finally:
             scoped_engine.dispose()

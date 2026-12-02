@@ -32,7 +32,7 @@
           tab.tabIndex = selected ? 0 : -1;
           panels[i].hidden = !selected;
         });
-        if (focus) tabs[index].focus();
+        if (focus) tabs[index].focus({preventScroll: true});
         if (remember && location.hash !== `#${panels[index].id}`) {
           history.replaceState(null, '', `#${panels[index].id}`);
         }

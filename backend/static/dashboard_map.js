@@ -5,9 +5,10 @@
   const { $, text, color, fixClock, state, mapState, tracking, directions } = ctx;
 
   const demoMap = $('map')?.dataset.demoMap === 'true';
+  let networkReceived;
+  const initialNetwork = new Promise(resolve => { networkReceived = resolve; });
 
-  function renderDemoNetwork() {
-    const container = $('map');
+  function renderDemoNetwork(container = $('map')) {
     const hubs = state.hubs;
     const stopped = state.routes.flatMap((route) => route.stops.map((stop) => stop.position));
     const vehicles = state.shuttles.filter(hasMarker);
@@ -29,6 +30,7 @@
     const canvas = plot.getContext('2d');
     function line(positions, stroke, dashed) {
       const coordinates = positions.map(project);
+      if (!canvas) return;
       canvas.beginPath();
       for (const [x, y] of coordinates) canvas.lineTo(x * 8, y * 4.8);
       canvas.strokeStyle = stroke;
@@ -55,12 +57,18 @@
       button.setAttribute('aria-pressed', String(hub.id === state.selected));
       button.addEventListener('click', () => {
         ctx.selectHub(hub.id);
-        container.querySelector('[aria-pressed="true"]')?.focus();
+        container.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
       });
       pin(button, hub.position);
     }
     for (const vehicle of vehicles) {
-      pin(text('span', 'Shuttle ' + vehicle.id + ' · ' + vehicle.status, 'demo-map-vehicle'), vehicle.position);
+      const marker = shuttleIcon();
+      marker.classList.add('demo-map-vehicle');
+      marker.classList.toggle('stale', vehicle.status === 'stale');
+      marker.title = 'Shuttle ' + vehicle.id + ' · ' + vehicle.status;
+      marker.setAttribute('role', 'img');
+      marker.setAttribute('aria-label', marker.title);
+      pin(marker, vehicle.position);
     }
   }
 
@@ -71,6 +79,12 @@
     $('retry-map').hidden = false;
     $('retry-map').disabled = false;
     $('map').replaceChildren(text('p', 'Map unavailable', 'map-placeholder'));
+    const preview = $('network-preview');
+    if (preview) {
+      preview.hidden = false;
+      $('map').inert = true;
+      if (state.loaded) renderDemoNetwork(preview);
+    }
   }
 
   // Load the browser-restricted Google Maps SDK once and share the pending promise.
@@ -112,7 +126,7 @@
         key,
         loading: 'async',
         callback,
-        libraries: 'geometry,marker,places',
+        libraries: 'geometry,marker',
         v: 'quarterly',
         language: 'en',
         region: 'US',
@@ -151,12 +165,17 @@
       ...state.shuttles.filter(hasMarker).map((shuttle) => shuttle.position),
       ...state.routes.flatMap((route) => route.stops.map((stop) => stop.position)),
       ...(directions.path || []),
-      ...(mapState.itineraryPath || []),
       ...(mapState.origin ? [mapState.origin] : []),
     ]);
   }
 
   const roadPaths = new Map();
+
+  function visibleRoutes() {
+    const selected = ctx.routesAtHub(state.selected);
+    const assigned = state.routes.find(route => route.id === $('map').dataset.riderRoute);
+    return assigned && !selected.includes(assigned) ? [...selected, assigned] : selected;
+  }
 
   function roadPath(route) {
     if (!route.stops.length || route.stops.length > 26) return null;
@@ -187,13 +206,13 @@
     if (!entry.path) {
       entry.retryAt = Date.now() + entry.delay;
       entry.delay = Math.min(entry.delay * 2, 60000);
-    } else if (roadPaths.get(id) === entry && ctx.routesAtHub(state.selected).some((route) => route.id === id)) {
+    } else if (roadPaths.get(id) === entry && visibleRoutes().some((route) => route.id === id)) {
       renderMap();
     }
   }
 
   function refreshRoadPaths() {
-    if (mapState.instance) ctx.routesAtHub(state.selected).forEach(roadPath);
+    if (mapState.instance) visibleRoutes().forEach(roadPath);
   }
 
   // Create a clickable AdvancedMarkerElement with custom DOM content.
@@ -253,7 +272,7 @@
       const title = `Shuttle ${shuttle.id} · ${status} ${fixClock.format(new Date(shuttle.updatedAt))}`;
       let marker = mapState.shuttles.get(shuttle.id);
       if (!marker) {
-        marker = addMarker(shuttle.position, title, shuttleIcon(), null, 40);
+        marker = addMarker(shuttle.position, title, shuttleIcon(), null, 110);
         mapState.shuttles.set(shuttle.id, marker);
       }
       marker.position = shuttle.position;
@@ -271,6 +290,8 @@
   // Synchronize hub markers, selected route stop connections, shuttles, and directions on one map.
   function renderMap() {
     if (demoMap) { renderDemoNetwork(); return; }
+    const preview = $('network-preview');
+    if (preview && !preview.hidden && state.loaded) renderDemoNetwork(preview);
     if (!mapState.instance) return;
     clearOverlays();
     mapState.info?.close();
@@ -299,7 +320,7 @@
       }
     });
 
-    ctx.routesAtHub(state.selected).forEach((route) => {
+    visibleRoutes().forEach((route) => {
       const hub = state.hubs.find((item) => item.id === route.hubId);
       if (!hub) return;
       const road = roadPath(route);
@@ -320,15 +341,6 @@
     });
 
     updateShuttleMarkers();
-
-    if (mapState.itineraryPath) {
-      mapState.overlays.push(new mapState.maps.Polyline({
-        map: mapState.instance,
-        path: mapState.itineraryPath,
-        strokeOpacity: 0,
-        icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: color('accent'), strokeOpacity: 1, scale: 3 }, offset: '0', repeat: '12px' }],
-      }));
-    }
 
     const origin = directions.path?.[0] || mapState.origin;
     if (origin) {
@@ -366,8 +378,9 @@
 
     mapState.ready = (async () => {
       try {
-        const maps = await loadGoogleMaps();
+        const [maps] = await Promise.all([loadGoogleMaps(), initialNetwork]);
         mapState.maps = maps;
+        $('map').inert = true;
         window.gm_authFailure = () => {
           clearOverlays();
           mapState.hubs.forEach(removeOverlay);
@@ -388,11 +401,19 @@
           gestureHandling: 'cooperative',
           ...(maps.ColorScheme?.DARK ? { colorScheme: maps.ColorScheme.DARK } : {}),
         });
+        const instance = mapState.instance;
+        const ready = instance.addListener('tilesloaded', () => {
+          if (mapState.instance !== instance) return;
+          if ($('network-preview')) $('network-preview').hidden = true;
+          $('map').inert = false;
+          $('map-status').textContent = '';
+          ready.remove();
+        });
         const employeeLabel = $('network-employee-count');
         if (employeeLabel && typeof EmployeeMapLayer !== 'undefined') {
           mapState.employeeLayer = new EmployeeMapLayer(mapState.instance, employeeLabel);
           void mapState.employeeLayer.refresh().then(() => {
-            if (mapState.instance && !directions.path && !mapState.itineraryPath) fitMap();
+            if (mapState.instance && !directions.path) fitMap();
           });
         }
         // Compact label without Google's header/close bar; a click on the map dismisses it.
@@ -402,7 +423,7 @@
         fitMap();
         $('fit-map').disabled = false;
         $('retry-map').hidden = true;
-        $('map-status').textContent = '';
+        $('map-status').textContent = 'Loading street map…';
 
         return mapState.instance;
       } catch (error) {
@@ -419,6 +440,7 @@
 
   Object.assign(ctx, {
     demoMap,
+    networkReceived,
     loadGoogleMaps,
     fitPoints,
     fitMap,

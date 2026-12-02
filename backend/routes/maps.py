@@ -11,7 +11,7 @@ from backend.routes import json_body
 from backend.routes.auth import login_required
 from backend.routes.demo import demo_enabled
 from backend.services import demo_motion, google_maps, shuttle_tracking
-from backend.services.geo import distance_km
+from backend.services.geo import distance_km, pickup_rank
 
 
 maps_api = Blueprint("maps", __name__, url_prefix="/api/map")
@@ -143,7 +143,7 @@ def nearest_hub():
         origin = coordinates(body)
     hubs = rows("SELECT h.id, h.name, h.address, h.latitude, h.longitude FROM pickup_locations h WHERE "
                 + SERVED_HUB + " ORDER BY h.id")
-    nearest = min(hubs, key=lambda hub: distance_km(origin, point(hub)), default=None)
+    nearest = min(hubs, key=lambda hub: pickup_rank(hub["name"], distance_km(origin, point(hub))), default=None)
     if nearest is None:
         raise NotFound("No active pickup hubs are configured.")
     position = point(nearest)

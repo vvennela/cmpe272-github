@@ -15,6 +15,7 @@ services:
     volumes:
       - demo_data:/var/lib/postgresql/data
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/migrations/009_shuttle_utilization.sql:/docker-entrypoint-initdb.d/03-utilization.sql:ro
       - ./database/example_network.sql:/docker-entrypoint-initdb.d/02-example-network.sql:ro
     networks:
       - demo-db

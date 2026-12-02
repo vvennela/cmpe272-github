@@ -21,6 +21,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/migrations/009_shuttle_utilization.sql:/docker-entrypoint-initdb.d/03-utilization.sql:ro
   
   #the app
   api:
@@ -34,7 +35,7 @@ services:
         required: false
 
     environment:
-      # Local only: /demo signs in as demo rider/admin/driver without passwords.
+      # Local only: /demo signs in as a demo rider or admin without a password.
       DEMO_ACCESS: "true"
 
     ports:

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<workbook original-version="26.1" source-build="0.0.0 (0000.0.0.0)" version="26.1" xmlns:user="http://www.tableausoftware.com/xml/user">
+  <document-format-change-manifest><ManifestByVersion/></document-format-change-manifest>
+  <datasources>
+    <datasource caption="Shuttle utilization" inline="true" name="utilization" version="26.1">
+      <connection class="federated">
+        <named-connections>
+          <named-connection caption="Utilization CSV" name="textscan.utilization">
+            <connection class="textscan" directory="Data" filename="utilization.csv" server=""/>
+          </named-connection>
+        </named-connections>
+        <relation connection="textscan.utilization" name="utilization.csv" table="[utilization#csv]" type="table">
+          <columns header="yes" separator="," character-set="UTF-8">
+            <column datatype="date" name="Service date" ordinal="0"/>
+            <column datatype="integer" name="Shuttle ID" ordinal="1"/>
+            <column datatype="string" name="Shuttle" ordinal="2"/>
+            <column datatype="integer" name="Scheduled seats" ordinal="3"/>
+            <column datatype="integer" name="Assigned seats" ordinal="4"/>
+            <column datatype="integer" name="Open seats" ordinal="5"/>
+          </columns>
+        </relation>
+      </connection>
+      <column datatype="date" name="[Service date]" role="dimension" type="ordinal"/>
+      <column datatype="integer" name="[Shuttle ID]" role="dimension" type="nominal"/>
+      <column datatype="string" name="[Shuttle]" role="dimension" type="nominal"/>
+      <column datatype="integer" name="[Scheduled seats]" role="measure" type="quantitative"/>
+      <column datatype="integer" name="[Assigned seats]" role="measure" type="quantitative"/>
+      <column datatype="integer" name="[Open seats]" role="measure" type="quantitative"/>
+      <column datatype="real" default-format="p0.0%" name="[Seat utilization]" role="measure" type="quantitative">
+        <calculation class="tableau" formula="IF SUM([Scheduled seats]) &gt; 0 THEN SUM([Assigned seats]) / SUM([Scheduled seats]) END"/>
+      </column>
+    </datasource>
+  </datasources>
+  <worksheets>
+    <worksheet name="Average daily open seats by shuttle">
+      <table>
+        <view>
+          <datasources><datasource caption="Shuttle utilization" name="utilization"/></datasources>
+          <datasource-dependencies datasource="utilization">
+            <column datatype="integer" name="[Open seats]" role="measure" type="quantitative"/>
+            <column datatype="string" name="[Shuttle]" role="dimension" type="nominal"/>
+            <column datatype="integer" name="[Shuttle ID]" role="dimension" type="nominal"/>
+            <column-instance column="[Open seats]" derivation="Avg" name="[avg:Open seats:qk]" pivot="key" type="quantitative"/>
+            <column-instance column="[Shuttle]" derivation="None" name="[none:Shuttle:nk]" pivot="key" type="nominal"/>
+            <column-instance column="[Shuttle ID]" derivation="None" name="[none:Shuttle ID:nk]" pivot="key" type="nominal"/>
+          </datasource-dependencies>
+          <aggregation value="true"/>
+        </view>
+        <style/>
+        <panes><pane selection-relaxation-option="selection-relaxation-allow">
+          <view><breakdown value="auto"/></view>
+          <mark class="Bar"/>
+        </pane></panes>
+        <rows>([utilization].[none:Shuttle:nk] / [utilization].[none:Shuttle ID:nk])</rows>
+        <cols>[utilization].[avg:Open seats:qk]</cols>
+      </table>
+      <simple-id uuid="{46D62E12-56D4-4B22-AB6D-B30173A21D15}"/>
+    </worksheet>
+    <worksheet name="Daily seat utilization">
+      <table>
+        <view>
+          <datasources><datasource caption="Shuttle utilization" name="utilization"/></datasources>
+          <datasource-dependencies datasource="utilization">
+            <column datatype="date" name="[Service date]" role="dimension" type="ordinal"/>
+            <column datatype="integer" name="[Scheduled seats]" role="measure" type="quantitative"/>
+            <column datatype="integer" name="[Assigned seats]" role="measure" type="quantitative"/>
+            <column datatype="real" default-format="p0.0%" name="[Seat utilization]" role="measure" type="quantitative">
+              <calculation class="tableau" formula="IF SUM([Scheduled seats]) &gt; 0 THEN SUM([Assigned seats]) / SUM([Scheduled seats]) END"/>
+            </column>
+            <column-instance column="[Service date]" derivation="None" name="[none:Service date:qk]" pivot="key" type="quantitative"/>
+            <column-instance column="[Seat utilization]" derivation="User" name="[usr:Seat utilization:qk]" pivot="key" type="quantitative"/>
+          </datasource-dependencies>
+          <aggregation value="true"/>
+        </view>
+        <style/>
+        <panes><pane selection-relaxation-option="selection-relaxation-allow">
+          <view><breakdown value="auto"/></view>
+          <mark class="Bar"/>
+        </pane></panes>
+        <rows>[utilization].[usr:Seat utilization:qk]</rows>
+        <cols>[utilization].[none:Service date:qk]</cols>
+      </table>
+      <simple-id uuid="{2199C869-FE88-42C6-A9D4-E808E2DA8FF4}"/>
+    </worksheet>
+  </worksheets>
+  <windows>
+    <window class="worksheet" name="Average daily open seats by shuttle" maximized="true"><cards/></window>
+    <window class="worksheet" name="Daily seat utilization"><cards/></window>
+  </windows>
+  <explain-data enabled-for-viewer="false" extreme-values-enabled-for-all="false"><explanation-types/></explain-data>
+</workbook>

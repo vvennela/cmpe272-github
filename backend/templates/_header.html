@@ -1,16 +1,8 @@
 <header class="topbar">
   <a class="brand" href="{{ url_for('home') }}" aria-label="ShuttleScope home"><span>ShuttleScope</span></a>
-  {% if current_user and current_user.role in ('ADMIN', 'DRIVER') %}
+  {% if current_user and current_user.role == 'ADMIN' %}
   <nav class="primary-nav" aria-label="Primary navigation">
-    {% if current_user.role != 'ADMIN' %}
-    <a class="nav-current nav-link" href="{{ url_for('dashboard') }}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>Your commute</a>
-    {% endif %}
-    {% if current_user and current_user.role == 'ADMIN' %}
     <a class="nav-current nav-link" href="{{ url_for('admin.admin_portal') }}" {% if request.endpoint == 'admin.admin_portal' %}aria-current="page"{% endif %}>Admin portal</a>
-    {% endif %}
-    {% if current_user and current_user.role in ('DRIVER', 'ADMIN') %}
-    <a class="nav-current nav-link" href="{{ url_for('admin.driver_tracking') }}" {% if request.endpoint == 'admin.driver_tracking' %}aria-current="page"{% endif %}>Share shuttle GPS</a>
-    {% endif %}
   </nav>
   {% endif %}
   <div class="account-nav">

@@ -45,5 +45,5 @@
 
   void ctx.initMap();
   ctx.loadNetwork();
-  ctx.initCommutePlanner();
+  ctx.initRiderProfile();
 })();

@@ -90,8 +90,6 @@ def check_gtfs(test, service_day, train_legs):
 class LiveBartBrowserTest(BrowserJourney, unittest.TestCase):
     def test_rockridge_to_berryessa_shuttle(self):
         """Check a train change and the final walk to a configured shuttle using current agency data."""
-        from playwright.sync_api import expect
-
         # BART publishes this example key for testing at api.bart.gov/docs/overview/examples.aspx.
         self.enterContext(patch.dict(os.environ, BART_API_KEY=os.getenv("BART_API_KEY") or "MW9S-E7SL-26DU-VV8V"))
         url = self.enterContext(fleet_database())
@@ -133,14 +131,12 @@ class LiveBartBrowserTest(BrowserJourney, unittest.TestCase):
         day = datetime.now(PACIFIC).date()
         while day.weekday() >= 5:
             day += timedelta(days=1)
-        page.get_by_role("tab", name="My shuttle").click()
-        page.get_by_text("Plan a multimodal trip").click()
-        page.locator("#commute-service-date").fill(day.isoformat())
-        page.locator('input[value="BUS"]').uncheck()
-        with page.expect_response(lambda r: r.url.endswith("/api/commute/plan"), timeout=60000) as response:
-            page.get_by_role("button", name="Plan my commute").click()
-        self.assertTrue(response.value.ok)
-        plans = response.value.json()["itineraries"]
+        token = page.locator('meta[name="csrf-token"]').get_attribute("content")
+        response = page.request.post(base + "/api/commute/plan", headers={"X-CSRF-Token": token},
+                                     data={"serviceDate": day.isoformat(), "timeMode": "arrive_by", "targetTime": "09:00",
+                                           "modes": ["WALK", "BART", "SHUTTLE"]}, timeout=60000)
+        self.assertTrue(response.ok, response.text())
+        plans = response.json()["itineraries"]
         legs = next(it["legs"] for it in plans if any(l["mode"] == "BART" and l["origin"]["code"] == "ROCK" for l in it["legs"]))
         rail, walk, shuttle = legs[-3:]
         self.assertEqual((rail["source"], rail["timeKind"], walk["destination"]["name"], shuttle["departureTime"]),
@@ -159,6 +155,3 @@ class LiveBartBrowserTest(BrowserJourney, unittest.TestCase):
             self.assertEqual(previous[2], following[0])
             self.assertLessEqual(previous[3], following[1])
         check_gtfs(self, day, transfers)
-        results = page.locator("#commute-results")
-        expect(results).to_contain_text("BART timetable")
-        expect(results).to_contain_text("Berryessa shuttle bay")

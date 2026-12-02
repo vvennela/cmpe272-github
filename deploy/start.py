@@ -18,6 +18,9 @@ with psycopg2.connect(os.environ["DATABASE_URL"]) as connection:
         cur.execute("SELECT seat_limit FROM shuttle_routes LIMIT 0")  # 005
         cur.execute("SELECT tracking_route_id, last_stop_order FROM shuttles LIMIT 0")  # 006
         cur.execute("SELECT office_location_id FROM employees LIMIT 0")  # 008
+        cur.execute("SELECT to_regclass('public.shuttle_utilization')")
+        if cur.fetchone()[0] is None:
+            cur.execute(Path("database/migrations/009_shuttle_utilization.sql").read_text())
 connection.close()
 # Choose the PostgreSQL driver installed by the application for SQLAlchemy.
 scheme, separator, address = os.environ["DATABASE_URL"].partition("://")

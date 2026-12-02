@@ -14,7 +14,7 @@ from backend.repositories import (
 )
 from backend.services import google_maps, gps_report
 from backend.services.fleet_capacity import lock_fleet_writes, seat_summary
-from backend.services.geo import distance_km
+from backend.services.geo import distance_km, pickup_rank
 from backend.services.integrations.transit_adapter import estimate_segment
 from backend.services.serializers import serialize_company
 from backend.services.shuttle_tracking import get_pickup_eta, utc
@@ -91,13 +91,15 @@ def get_employee_dashboard_state(user):
             "address": loc.address,
             "latitude": pos["lat"],
             "longitude": pos["lng"],
-            "distanceKm": round(distance_km(home, pos), 2) if home else None,
+            "distanceKm": distance_km(home, pos) if home else None,
             "parkingNotes": loc.parking_notes,
             "bikeParkingNotes": loc.bike_parking_notes,
             "routes": routes_by_hub.get(loc.id, []),
         })
     if home:
-        nearby_hubs.sort(key=lambda item: item["distanceKm"])
+        nearby_hubs.sort(key=lambda item: pickup_rank(item["name"], item["distanceKm"]))
+        for item in nearby_hubs:
+            item["distanceKm"] = round(item["distanceKm"], 2)
 
     hub = emp.pickup_location if emp else None
     route = emp.shuttle_route if emp else None

@@ -1,21 +1,17 @@
-from flask import Blueprint, abort, current_app, g, render_template, request
+from io import BytesIO
+
+from flask import Blueprint, g, render_template, request, send_file
+from werkzeug.exceptions import BadRequest
 
 from backend.repositories import employee_repository
 from backend.routes import json_body
 from backend.routes.auth import require_csrf, roles_required
-from backend.services import admin_service, demo_gps, demo_motion, fleet_planning, gps_report, gps_tracking
-from backend.routes.demo import demo_enabled
+from backend.services import admin_service, fleet_planning, gps_report, utilization
+from backend.services.powerbi_export import powerbi_project
+from backend.services.tableau_export import tableau_workbook
 
 
 admin_bp = Blueprint("admin", __name__)
-
-
-# Render the driver GPS sharing interface scoped to the caller's active routes.
-@admin_bp.get("/driver/tracking")
-@roles_required("DRIVER", "ADMIN")
-def driver_tracking():
-    """Render the driver GPS sharing interface scoped to the caller's active routes."""
-    return render_template("driver_tracking.html", routes=gps_tracking.available_routes(g.user))
 
 
 # Render the operations administration portal.
@@ -230,22 +226,59 @@ def get_monitoring():
     return admin_service.monitoring_overview()
 
 
+@admin_bp.get("/api/admin/analytics")
+@roles_required("ADMIN")
+def fleet_analytics():
+    return admin_service.fleet_analytics(), 200, {"Cache-Control": "private, no-store"}
+
+
+def utilization_filters():
+    days = request.args.get("days", "30")
+    shuttle = request.args.get("shuttle")
+    if days not in {"7", "30", "90"}:
+        raise BadRequest("Choose a 7-, 30-, or 90-day period.")
+    if shuttle is not None and not (shuttle.isascii() and shuttle.isdecimal() and len(shuttle) <= 19):
+        raise BadRequest("Invalid shuttle ID.")
+    if request.args.get("source", "recorded") != "recorded":
+        raise BadRequest("Only recorded utilization is available.")
+    return int(days), int(shuttle) if shuttle else None
+
+
+@admin_bp.get("/api/admin/analytics/utilization/export/<any(powerbi,tableau):platform>")
+@roles_required("ADMIN")
+def download_utilization(platform):
+    days, shuttle_id = utilization_filters()
+    rows = utilization.export_rows(days, shuttle_id)
+    if platform == "powerbi":
+        content = powerbi_project(rows)
+        extension, mime = "pbip.zip", "application/zip"
+    else:
+        content = tableau_workbook(rows)
+        extension, mime = "twbx", "application/x-tableau-packaged-workbook"
+    scope = "fleet" if shuttle_id is None else f"shuttle-{shuttle_id}"
+    filename = f"ShuttleScope-{scope}-{days}days.{extension}"
+    response = send_file(BytesIO(content), mimetype=mime, as_attachment=True, download_name=filename)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@admin_bp.get("/api/admin/analytics/utilization")
+@roles_required("ADMIN")
+def utilization_history():
+    days, shuttle_id = utilization_filters()
+    result = utilization.history(days, shuttle_id)
+    routes = utilization.scheduled_routes()
+    hubs = admin_service.shuttle_pickup_names(routes)
+    result["schedule"] = utilization.schedule_profile(routes, result["today"], shuttle_id)
+    for row in result["shuttles"]:
+        row["hubs"] = hubs.get(row["id"], [])
+    return result, 200, {"Cache-Control": "private, no-store"}
+
+
 @admin_bp.get("/api/admin/routes/<int:route_id>/report")
 @roles_required("ADMIN")
 def get_route_report(route_id):
-    if demo_enabled(current_app.config):
-        demo_motion.tick()
     return gps_report.route_report(route_id), 200, {"Cache-Control": "no-store"}
-
-
-@admin_bp.post("/api/admin/demo/gps")
-@roles_required("ADMIN")
-def simulate_gps():
-    """Demo builds only: write fresh simulated GPS reports for every in-service route."""
-    if not demo_enabled(current_app.config):
-        abort(404)
-    require_csrf()
-    return demo_gps.simulate()
 
 
 # Return active employees, shuttles, and offices for the fleet planning workflow.

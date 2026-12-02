@@ -29,6 +29,7 @@ function setup(t) {
     calls.push([key, options.body && JSON.parse(options.body)]);
     return { ok: !!responses[key], status: 503, json: async () => responses[key] };
   };
+  w.eval(fs.readFileSync(path.join(__dirname, '../backend/static/distance.js'), 'utf8'));
   w.eval(script);
   return { w, element, calls, responses, submit: (value) => {
     element('address').value = value;
@@ -45,7 +46,7 @@ test('finder displays loading, then routes a street address and displays live tr
   await tick();
   assert.equal(element('result').hidden, false);
   assert.equal(element('hub-name').textContent, hub.name);
-  assert.equal(element('walk').textContent, '5 min · 820 m');
+  assert.equal(element('walk').textContent, '5 min · 0.51 mi');
   assert.equal(element('time-label').textContent, 'Live shuttle ETA');
   assert.match(element('time').textContent, /^4 min$/);
   assert.match(element('route').textContent, /San José office/);
@@ -79,6 +80,6 @@ test('GPS sends coordinates and labels the fallback distance when walking direct
   element('locate').click();
   await tick();
   assert.deepEqual(calls.find(([url]) => url === '/hubs/nearest')[1], { lat: 37.3, lng: -122.03 });
-  assert.equal(element('walk').textContent, '800 m straight line');
+  assert.equal(element('walk').textContent, '0.5 mi straight line');
   assert.equal(element('board').getAttribute('aria-busy'), 'false');
 });

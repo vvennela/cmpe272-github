@@ -98,6 +98,14 @@ def _fleet():
     return db.select(Shuttle).where(Shuttle.is_active.is_(True)).order_by(Shuttle.id)
 
 
+def _company_campus_ids(company):
+    if not company or not _position(company):
+        return []
+    return list(db.session.scalars(db.select(PickupLocation.id).filter_by(
+        type="COMPANY", is_active=True, name=company.name, latitude=company.latitude, longitude=company.longitude,
+    ).order_by(PickupLocation.id)))
+
+
 # Return active employees, shuttles, and offices needed to populate the fleet planner UI.
 def inputs():
     people = db.session.execute(_roster().add_columns(Employee.office_location_id)
@@ -110,7 +118,7 @@ def inputs():
             "shuttles": [{"id": s.id, "name": s.display_name, "capacity": s.capacity}
                          for s in vehicles],
             "destinations": [{"id": p.id, "name": p.name} for p in offices],
-            "company": {"name": company.name} if company and _position(company) else None}
+            "company": {"name": company.name, "campusIds": _company_campus_ids(company)} if company and _position(company) else None}
 
 
 # Collect existing scheduled route intervals and endpoint positions per shuttle.
@@ -143,8 +151,6 @@ def _office(office_id):
     return {**_location(office), "id": office_id}
 
 
-# Load the selected active employees along with current assignments and deadlines.
-# Load selected active employees with current assignments and arrival deadlines.
 def _selected_riders(cfg):
     roster = db.session.execute(
         _roster().add_columns(Employee.pickup_location_id, Employee.shuttle_route_id, Employee.office_location_id)
@@ -152,7 +158,8 @@ def _selected_riders(cfg):
     ).all()
     # A plan carries riders to one campus; never route someone to an office they don't work at.
     office = cfg["destinationId"]
-    elsewhere = [p.name for p, _, _, office_id in roster if office and office_id and office_id != office]
+    accepted_offices = {office} if office is not None else set(_company_campus_ids(db.session.get(Company, 1)))
+    elsewhere = [p.name for p, _, _, office_id in roster if office_id and office_id not in accepted_offices]
     if elsewhere:
         names = ", ".join(sorted(elsewhere)[:3]) + (f" and {len(elsewhere) - 3} more" if len(elsewhere) > 3 else "")
         raise BadRequest(f"{names} work at a different office. Remove them or plan for their office.")

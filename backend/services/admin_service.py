@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import datetime, time, timezone
 
 from sqlalchemy.exc import IntegrityError
 from werkzeug.exceptions import BadRequest, Conflict, NotFound
@@ -14,7 +14,7 @@ from backend.repositories import (
     shuttle_repository,
     user_repository,
 )
-from backend.services import google_maps, gps_tracking
+from backend.services import google_maps, gps_report, gps_tracking
 from backend.services.fleet_capacity import check_route_schedule, check_shuttle_capacity, lock_fleet_writes
 from backend.services.geo import parse_lat_lng
 from backend.services.serializers import (
@@ -638,10 +638,36 @@ def delete_route(route_id):
 
 def monitoring_overview():
     """Return active routes, assigned drivers, shuttle positions, and seat availability."""
-    routes = route_repository.list_routes(active_only=False)
+    now = datetime.now(timezone.utc)
+    routes = route_repository.list_routes(active_only=False, include_employees=True)
     shuttles = shuttle_repository.list_shuttles(active_only=False)
     return {
         "company": get_company(),
-        "routes": [serialize_route(r) for r in routes],
+        "routes": [{**serialize_route(r), "gps": gps_report.report_fix(r, now)} for r in routes],
         "shuttles": [serialize_shuttle(s) for s in shuttles],
     }
+
+def fleet_analytics():
+    now = datetime.now(timezone.utc)
+    routes = [route for route in route_repository.list_routes(active_only=True, include_employees=True)
+              if route.shuttle.is_active and route.pickup_location.is_active]
+    hubs = location_repository.list_locations(active_only=False)
+    return {
+        "locations": [{"id": hub.id, "name": hub.name, "address": hub.address,
+                       "latitude": float(hub.latitude), "longitude": float(hub.longitude)}
+                      for hub in hubs if hub.type != "COMPANY"],
+        "workers": employee_repository.coverage_workers(),
+        "routes": [{"id": route.id, "name": route.display_name, "capacity": route.effective_capacity,
+                    "assignedRiders": len(route.employees), "gps": gps_report.report_fix(route, now),
+                    "hubIds": [route.pickup_location_id, *(s.pickup_location_id for s in route.stops if s.pickup_location_id)]}
+                   for route in routes],
+    }
+
+def shuttle_pickup_names(routes):
+    names = {}
+    for route in routes:
+        hubs = names.setdefault(route.shuttle_id, [])
+        for hub in [route.pickup_location, *(stop.pickup_location for stop in route.stops)]:
+            if hub and hub.is_active and hub.type != "COMPANY" and hub.name not in hubs:
+                hubs.append(hub.name)
+    return names

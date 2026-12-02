@@ -6,6 +6,7 @@ const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'backend/templates/dashboard.html'), 'utf8');
 const scripts = [
+  'backend/static/distance.js',
   'backend/static/dashboard_core.js',
   'backend/static/dashboard_map.js',
   'backend/static/dashboard_network.js',
@@ -21,6 +22,7 @@ async function setup(t, directionsResponse, browserMap = false, authenticated = 
   const dom = new JSDOM(html, { url:'http://localhost/?hub=1', runScripts:'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window;
+  w.HTMLCanvasElement.prototype.getContext = () => null;
   w.AbortController = AbortController; w.AbortSignal = AbortSignal;
   const calls = [];
   w.fetch = async (url, options = {}) => {
@@ -44,7 +46,7 @@ async function setup(t, directionsResponse, browserMap = false, authenticated = 
   const maps = { polylines:[], markers:[], instances:[] };
   function installGoogle() {
     w.google = {maps:{
-      Map:class { constructor(element,options){ this.element=element;this.options=options;maps.instances.push(this); } fitBounds(bounds){maps.bounds=bounds;} addListener(){ return { remove(){} }; } },
+      Map:class { constructor(element,options){ this.element=element;this.options=options;maps.instances.push(this); } fitBounds(bounds){maps.bounds=bounds;} addListener(name,listener){ (this.listeners ||= {})[name] = listener; return {remove:()=>delete this.listeners[name]}; } },
       LatLngBounds:class { constructor(){this.points=[];} extend(point){this.points.push(point);} },
       Polyline:class { constructor(options){Object.assign(this,options);maps.polylines.push(this);} setMap(value){this.map=value;} },
       InfoWindow:class { setContent(content){maps.info=content;} open(options){maps.infoAnchor=options.anchor;} close(){} },
@@ -82,7 +84,7 @@ test('street address is submitted alongside coordinate lookup',async(t)=>{
   $('street-address').dispatchEvent(new w.Event('submit',{cancelable:true})); await tick(); await tick();
   const sent=calls.find(c=>c.url.endsWith('/hubs/nearest'));
   assert.deepEqual(JSON.parse(sent.options.body),{address:'1 Main St'});
-  assert.match($('location-status').textContent,/Berryessa is 5 km/);
+  assert.match($('location-status').textContent,/Berryessa is 3\.11 mi/);
   assert.match($('location-status').textContent,/1 Main St, Test City/);
 });
 
@@ -98,6 +100,31 @@ test('network markers and scheduled stops use one shared Google map',async(t)=>{
   assert.equal(maps.instances.length,1);
   assert.ok(hubMarker.content.className.includes('selected'));
   assert.equal(maps.markers.filter(marker=>marker.title==='Select Berryessa').length,1);
+});
+
+test('browsing another pickup keeps the rider’s assigned route on the map',async(t)=>{
+  const {w,$,maps}=await setup(t,null,true,true);
+  $('map').dataset.riderRoute = networkRoute.id;
+  maps.markers.find(marker => marker.title === 'Select Berryessa').listeners['gmp-click']();
+  assert.match($('schedule').textContent,/No shuttles scheduled/);
+  const visible = maps.polylines.filter(line => line.map);
+  assert.equal(visible.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(visible[0].path)), [hub.position, networkRoute.stops[0].position]);
+
+  $('map').dataset.riderHub = other.id;
+  w.ShuttleScopeDashboard.state.selected = null;
+  await w.ShuttleScopeDashboard.loadNetwork();
+  assert.equal(w.ShuttleScopeDashboard.state.selected, other.id);
+});
+
+test('rider network stays visible until Google finishes the visible tiles', async t => {
+  const {$,maps} = await setup(t,null,true,true);
+  assert.equal($('network-preview').hidden, false);
+  assert.ok($('network-preview').querySelector('.demo-map-pin'));
+  assert.equal($('map').inert, true);
+  maps.instances[0].listeners.tilesloaded();
+  assert.equal($('network-preview').hidden, true);
+  assert.equal($('map').inert, false);
 });
 
 test('a visible route retries unavailable road geometry and keeps the recovered path', async (t) => {
@@ -159,42 +186,6 @@ test('refreshing network data does not create a second map',async(t)=>{
   assert.equal(maps.markers.filter(marker=>marker.title.startsWith('Select ')).length,2);
 });
 
-
-test('employee commute stop preview reuses Google map and clears on hub change',async(t)=>{
-  const {$,w,maps}=await setup(t,async(url)=>({ok:true,json:async()=>url.endsWith('/profile') ? {home:{},nearbyHubs:[]} : {itineraries:[{rank:1,scenario:'Walk + Shuttle',walkingDistanceMeters:100,legs:[{mode:'WALK',origin:{name:'Home',lat:37.35,lng:-121.9},destination:{name:'Hub',lat:37.38,lng:-122}}]}]} }),true,true);
-  $('commute-plan-form').dispatchEvent(new w.Event('submit',{cancelable:true}));
-  await tick(); await tick();
-  const button=[...$('commute-results').querySelectorAll('button')].find(b=>b.textContent.includes('Preview stops'));
-  assert.ok(button);
-  button.click(); await tick(); await tick();
-  assert.equal(maps.instances.length,1);
-  assert.match($('map-status').textContent,/connects stops only/);
-  assert.equal(w.document.activeElement,$('map-heading'));
-  const preview=maps.polylines.find(p=>p.map && p.path?.[0]?.lat===37.35);
-  assert.ok(preview);
-  $('hub-list').children[1].click();
-  assert.equal(preview.map,null);
-});
-
-test('employee sees an estimate for an interpolated shuttle stop and a date for an overnight arrival', async (t) => {
-  const trip = {
-    rank: 1, scenario: 'Shuttle', departureTime: '23:55', arrivalTime: '00:10', totalDurationMinutes: 15,
-    transferCount: 0, walkingDistanceMeters: 0, legs: [{
-      mode: 'SHUTTLE', origin: {name: 'Intermediate stop'}, destination: {name: 'Office'},
-      departureTime: '23:55', arrivalTime: '00:10', departureAt: '2026-11-30T23:55:00-08:00',
-      arrivalAt: '2026-12-01T00:10:00-08:00', durationMinutes: 15, timeKind: 'estimated',
-      source: 'shuttle_schedule', isScheduled: false,
-    }],
-  };
-  const { $, w } = await setup(t, async (url) => ({ok: true, json: async () => url.endsWith('/profile')
-    ? {home: {}, nearbyHubs: []} : {serviceDate: '2026-11-30', itineraries: [trip]}}), true, true);
-  $('commute-plan-form').dispatchEvent(new w.Event('submit', {cancelable: true}));
-  await tick();
-  await tick();
-  const description = $('commute-results').querySelector('li').textContent;
-  assert.match(description, /Estimated shuttle stop time/);
-  assert.match(description, /2026-12-01 00:10/);
-});
 
 test('a late ETA for a previous GPS fix cannot overwrite a newer arrival', async t => {
   let stamp = '2026-11-30T16:00:00Z';

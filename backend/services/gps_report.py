@@ -17,11 +17,7 @@ def _iso(value):
     return value.isoformat() if value else None
 
 
-def route_report(route_id, now=None):
-    now = now or datetime.now(timezone.utc)
-    route = route_repository.get_route(route_id)
-    if route is None:
-        raise NotFound("Shuttle route not found.")
+def report_fix(route, now):
     shuttle = route.shuttle
     in_service = bool(route.is_active and shuttle.is_active and route.pickup_location.is_active)
     tracking = in_service and shuttle.tracking_route_id == route.id
@@ -33,6 +29,19 @@ def route_report(route_id, now=None):
         status = "not_reporting"
     else:
         status = "stale" if now - reported >= STALE_AFTER else "live"
+
+    return {"status": status, "reportedAt": _iso(reported)}
+
+
+def route_report(route_id, now=None):
+    now = now or datetime.now(timezone.utc)
+    route = route_repository.get_route(route_id)
+    if route is None:
+        raise NotFound("Shuttle route not found.")
+    shuttle = route.shuttle
+    fix = report_fix(route, now)
+    status = fix["status"]
+    tracking = status != "out_of_service" and shuttle.tracking_route_id == route.id
 
     # Stop 0 is the starting hub; later stops keep their configured order.
     stops = [{"order": 0, "name": route.pickup_location.name, "hubId": route.pickup_location_id,
@@ -75,8 +84,8 @@ def route_report(route_id, now=None):
         "status": status,
         "trip": {
             "startedAt": _iso(shuttle.tracking_started_at) if tracking else None,
-            "reportedAt": reported.isoformat() if reported else None,
-            "position": {"lat": float(shuttle.latitude), "lng": float(shuttle.longitude)} if reported else None,
+            "reportedAt": fix["reportedAt"],
+            "position": {"lat": float(shuttle.latitude), "lng": float(shuttle.longitude)} if fix["reportedAt"] else None,
         },
         "stops": stops,
         "eta": eta,

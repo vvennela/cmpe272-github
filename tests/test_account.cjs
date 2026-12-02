@@ -116,9 +116,7 @@ test('offline submission preserves entered fields without sending a request', as
 
 test('entrance shows the wordmark and both sign-in choices without scrolling', (t) => {
  const template = fs.readFileSync(path.join(root,'backend/templates/splash.html'),'utf8');
- // Render the signed-out branch of the template.
- const signedOut = template.replace(/{% if current_user %}[\s\S]*?{% else %}/, '').replace(/{%[\s\S]*?%}/g,'').replace(/{{[\s\S]*?}}/g,'');
- const dom = new JSDOM(signedOut);
+ const dom = new JSDOM(template);
  t.after(() => dom.window.close());
  const document = dom.window.document;
  assert.equal(document.querySelector('h1').textContent,'ShuttleScope');
@@ -128,5 +126,4 @@ test('entrance shows the wordmark and both sign-in choices without scrolling', (
  assert.ok(header);
  assert.deepEqual([...header.querySelectorAll('nav[aria-label="Choose your sign-in portal"] a')].map(a => a.textContent), ['Employee sign in', 'Admin sign in']);
  assert.equal(document.querySelector('script'),null);
- assert.equal(document.querySelector('form'),null);
 });

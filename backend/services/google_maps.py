@@ -150,7 +150,7 @@ def compute_routes(origin, destination, mode="DRIVE", *, intermediate=(), optimi
     if leg_durations:
         fields = "routes.legs.duration"
     if steps:
-        body.update(languageCode="en-US", units="METRIC")
+        body.update(languageCode="en-US", units="IMPERIAL")
         fields += ",routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.travelMode,routes.legs.steps.staticDuration"
     return google_post("routes.googleapis.com", "/directions/v2:computeRoutes", body, fields, "routes",
                        timeout=timeout, cache_seconds=cache_seconds)

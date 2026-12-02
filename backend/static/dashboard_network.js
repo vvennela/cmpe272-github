@@ -3,7 +3,7 @@
 
   const ctx = window.ShuttleScopeDashboard;
   const {
-    $, text, number, time, timestamp, fixClock, arrivalClock, setStatus, request,
+    $, text, time, timestamp, fixClock, arrivalClock, setStatus, request,
     state, mapState, tracking, directions, nearby,
   } = ctx;
 
@@ -271,10 +271,6 @@
 
   // Select a pickup hub by ID, sync the URL query param, and re-render dependent panels.
   function selectHub(id, announce = true) {
-    if (state.selected !== id && mapState.itineraryPath) {
-      mapState.itineraryPath = null;
-      $('map-status').textContent = '';
-    }
     state.selected = id;
     const url = new URL(location.href);
     if (id) url.searchParams.set('hub', id);
@@ -307,15 +303,26 @@
     setStatus(state.loaded ? 'Refreshing network… Existing data stays visible.' : 'Loading shuttle network…');
 
     try {
-      const [network] = await Promise.all([request('/api/map/network'), readPositions(), refreshArrivalAlert(), mapState.employeeLayer?.refresh()]);
+      const updates = Promise.allSettled([readPositions(), refreshArrivalAlert(), mapState.employeeLayer?.refresh()]);
+      const network = await request('/api/map/network');
       state.hubs = network.hubs;
       state.routes = network.routes;
-      if (!state.hubs.some((hub) => hub.id === state.selected)) state.selected = state.hubs[0]?.id || null;
+      if (!state.hubs.some((hub) => hub.id === state.selected)) {
+        const assignment = $('map').dataset;
+        const route = state.routes.find(item => item.id === assignment.riderRoute);
+        const pickup = state.hubs.find(hub => hub.id === assignment.riderHub);
+        state.selected = pickup?.id || route?.hubId || state.hubs[0]?.id || null;
+      }
       state.loaded = true;
+      ctx.networkReceived();
       if (state.pendingNearest) showNearestHub(...state.pendingNearest);
       nearby.cache.clear();
       selectHub(state.selected, false);
       ctx.fitMap();
+      await updates;
+      if (ctx.demoMap || !$('network-preview')?.hidden) ctx.renderMap();
+      else ctx.updateShuttleMarkers();
+      updateTrackingRows();
 
       $('updated').textContent = `Loaded ${new Intl.DateTimeFormat('en-US', {
         hour: 'numeric',
@@ -335,6 +342,7 @@
         $('schedule').replaceChildren(text('p', 'Schedules will appear when the network is available.', 'empty'));
       }
     } finally {
+      ctx.networkReceived();
       state.loading = false;
       $('refresh').disabled = false;
       $('workspace').setAttribute('aria-busy', 'false');
@@ -367,7 +375,7 @@
     show.addEventListener('click', () => selectHub(hub.id));
     const details = text('div', '', 'nearest-details');
     details.append(text('span', source, 'nearest-source'), text('strong', hub.name),
-      text('span', `${number.format(distanceKm)} km away`, 'nearest-distance'));
+      text('span', `${formatMiles(distanceKm * 1000)} away`, 'nearest-distance'));
     card.replaceChildren(details, show);
     card.hidden = false;
   }
@@ -396,7 +404,7 @@
         result.hub.id, result.distanceKm);
 
       const originLabel = resolvedOrigin.formattedAddress ? `Address: ${resolvedOrigin.formattedAddress}. ` : '';
-      $('location-status').textContent = `${originLabel}${result.hub.name} is ${number.format(result.distanceKm)} km away in a straight line.`;
+      $('location-status').textContent = `${originLabel}${result.hub.name} is ${formatMiles(result.distanceKm * 1000)} away in a straight line.`;
       mapState.origin = resolvedOrigin;
       ctx.renderMap();
       ctx.fitPoints([resolvedOrigin, result.hub.position]);

@@ -16,7 +16,7 @@ from backend.database import db
 from backend.models import Employee
 from backend.repositories import route_repository, user_repository
 from backend.services import google_maps
-from backend.services.geo import distance_km
+from backend.services.geo import distance_km, pickup_rank
 
 SPEED_KMH = 12            # a visible crawl on the map
 APPROACH_KM = 1.5         # each loop starts this far before the rider's pickup
@@ -113,7 +113,7 @@ def _demo_employee():
 
 
 def assign_demo_rider(user):
-    """Give the demo rider a seat from their nearest served hub, preferring a mid-route stop."""
+    """Find a pickup and an available seat for the demo rider."""
     emp = user.employee or Employee(user_id=user.id)
     if emp.id is None:
         db.session.add(emp)
@@ -124,15 +124,18 @@ def assign_demo_rider(user):
     for route in route_repository.list_routes(active_only=True, include_employees=True):
         if not (route.shuttle.is_active and route.pickup_location.is_active):
             continue
-        if len(route.employees) >= route.effective_capacity:
-            continue
-        for order, hub_id, lat, lng in _route_stops(route)[:-1]:  # never "pick up" at the office
-            score = (distance_km(home, {"lat": lat, "lng": lng}), order == 0)
-            if hub_id and (best is None or score < best[0]):
-                best = (score, route, hub_id)
+        has_seat = len(route.employees) < route.effective_capacity
+        pickups = [route.pickup_location, *(stop.pickup_location for stop in route.stops)]
+        for order, hub in enumerate(pickups):
+            if not hub or not hub.is_active or hub.type == "COMPANY" or hub.id == route.destination_location_id:
+                continue
+            distance = distance_km(home, {"lat": hub.latitude, "lng": hub.longitude})
+            ordinary, km = pickup_rank(hub.name, distance)
+            score = (ordinary, not has_seat, km, order == 0)
+            if best is None or score < best[0]:
+                best = (score, route.id if has_seat else None, hub.id)
     if best:
-        _, route, hub_id = best
-        emp.shuttle_route_id, emp.pickup_location_id = route.id, hub_id
+        _, emp.shuttle_route_id, emp.pickup_location_id = best
     db.session.commit()
 
 

@@ -4,7 +4,7 @@ from backend.app import create_app
 from backend.database import db
 from backend.repositories import user_repository
 
-ACCOUNTS = {"rider": "rider@demo.test", "admin": "admin@demo.test", "driver": "driver@demo.test"}
+ACCOUNTS = {"rider": "rider@demo.test", "admin": "admin@demo.test"}
 
 
 class DemoRoleSwitchTest(unittest.TestCase):
@@ -19,8 +19,6 @@ class DemoRoleSwitchTest(unittest.TestCase):
                                                     password="x" * 20)
             user_repository.create_user(name="Demo Admin", address="1 A", email=ACCOUNTS["admin"],
                                         password="x" * 20, role="ADMIN")
-            user_repository.create_user(name="Demo Driver", address="1 A", email=ACCOUNTS["driver"],
-                                        password="x" * 20, role="DRIVER")
             db.session.commit()
         self.addCleanup(lambda: app.app_context().push() or db.engine.dispose())
         return app, app.test_client()
@@ -39,8 +37,8 @@ class DemoRoleSwitchTest(unittest.TestCase):
         page = client.get("/")
         self.assertIn(b'aria-current="true">Rider', page.data)
 
-        admin = client.get("/demo/admin?next=/driver/tracking")
-        self.assertEqual(admin.location, "/driver/tracking")  # stays on the same page
+        admin = client.get("/demo/admin?next=/admin")
+        self.assertEqual(admin.location, "/admin")  # stays on the same page
         self.assertEqual(client.get("/demo/admin?next=/").location, "/admin")  # admins have no commute page
         self.assertEqual(client.get("/").location, "/admin")
         self.assertEqual(client.get("/admin").status_code, 200)
@@ -48,7 +46,9 @@ class DemoRoleSwitchTest(unittest.TestCase):
 
         back = client.get("/demo/rider?next=/admin")
         self.assertEqual(back.location, "/")  # riders cannot stay on the admin page
-        self.assertEqual(client.get("/demo/driver").location, "/driver/tracking")
+        self.assertEqual(client.get("/demo/driver").status_code, 404)
+        self.assertEqual(client.get("/driver/tracking").status_code, 404)
+        self.assertNotIn(b'href="/demo/driver', client.get("/").data)
 
     def test_next_cannot_redirect_off_site(self):
         _, client = self.make_app()

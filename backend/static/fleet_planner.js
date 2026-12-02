@@ -1,5 +1,5 @@
 // Interactive admin workflow for previewing, comparing, and publishing fleet-wide plans.
-export function initFleetPlanner({ api, el, onPublished }) {
+export function initFleetPlanner({ api, el, onPublished, onRosterChange, onSelectionChange }) {
   const $ = id => document.getElementById(id);
   const form = $('fleet-form');
   const inputs = $('fleet-inputs');
@@ -13,16 +13,19 @@ export function initFleetPlanner({ api, el, onPublished }) {
   let refreshNumber = 0;
   let busy = false;
   let selection = null;
-  let employees = new Map();
-  let officeNames = new Map();
+  let roster = new Map();
 
   function syncShuttleCount() {
     const count = vehicles.querySelectorAll('input[type=checkbox]:checked').length;
     shuttleCount.value = count ? String(count) : '';
   }
 
+  vehicles.addEventListener('input', updateCapacity);
   vehicles.addEventListener('change', event => {
-    if (event.target.type === 'checkbox') syncShuttleCount();
+    if (event.target.type === 'checkbox') {
+      syncShuttleCount();
+      updateCapacity();
+    }
   });
 
   shuttleCount.addEventListener('change', () => {
@@ -37,6 +40,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
       check.checked = adding;
       check.closest('.fleet-list-row').querySelector('[data-value]').disabled = !adding;
     }
+    updateCapacity();
   });
 
   // Invalidate any rendered comparison when planning inputs change or reload.
@@ -49,12 +53,11 @@ export function initFleetPlanner({ api, el, onPublished }) {
     $('fleet-demand').replaceChildren();
   }
 
-  // Render selectable roster checkboxes and arrival/seat inputs while preserving edits.
-  function rosterList(target, items, vehicle) {
-    const previous = new Map([...target.children].map(row => [
-      row.dataset.id, { checked: row.querySelector('[type=checkbox]')?.checked, value: row.querySelector('[data-value]')?.value },
+  function renderVehicles(items) {
+    const previous = new Map([...vehicles.querySelectorAll('.fleet-list-row')].map(row => [
+      row.dataset.id, {checked: row.querySelector('[type=checkbox]').checked, value: row.querySelector('[data-value]').value},
     ]));
-    target.replaceChildren();
+    vehicles.replaceChildren();
     for (const item of items) {
       const row = el('div', null, 'fleet-list-row');
       row.dataset.id = String(item.id);
@@ -63,77 +66,88 @@ export function initFleetPlanner({ api, el, onPublished }) {
       check.type = 'checkbox';
       check.checked = saved?.checked ?? true;
       const label = document.createElement('label');
-      const office = !vehicle && item.officeId ? officeNames.get(item.officeId) : null;
-      if (!vehicle) row.dataset.office = item.officeId ? String(item.officeId) : '';
-      label.append(check, ' ' + item.name + (vehicle ? ' · ' + item.capacity + ' seats' : office ? ' · ' + office : ''));
+      label.append(check, ' ' + item.name + ' · ' + item.capacity + ' seats');
       const custom = document.createElement('input');
+      custom.type = 'number';
       custom.dataset.value = '';
-      custom.type = vehicle ? 'number' : 'time';
-      custom.setAttribute('aria-label', (vehicle ? 'Available seats for ' : 'Arrival deadline for ') + item.name);
-      if (vehicle) {
-        custom.min = '1';
-        custom.max = String(item.capacity);
-        custom.required = true;
-        custom.value = String(Math.min(Number(saved?.value || item.capacity), item.capacity));
-      } else {
-        custom.value = saved?.value || '';
-        custom.max = $('fleet-arrival').value;
-      }
+      custom.setAttribute('aria-label', 'Available seats for ' + item.name);
+      custom.min = '1';
+      custom.max = String(item.capacity);
+      custom.required = true;
+      custom.value = String(Math.min(Number(saved?.value || item.capacity), item.capacity));
       custom.disabled = !check.checked;
       check.addEventListener('change', () => { custom.disabled = !check.checked; });
       row.append(label, custom);
-      target.append(row);
+      vehicles.append(row);
     }
-    if (!items.length) target.append(el('p', vehicle ? 'No active shuttles.' : 'No active employees.', 'muted'));
+    if (!items.length) vehicles.append(el('p', 'No active shuttles.', 'muted'));
   }
 
-  // Roster helpers: a large roster needs filtering, bulk selection and a running count.
-  const roster = $('fleet-roster');
-  const rosterRows = () => [...roster.querySelectorAll('.fleet-list-row')];
-
-  function updateRosterCount() {
-    const rows = rosterRows();
-    const chosen = rows.filter(row => row.querySelector('[type=checkbox]').checked).length;
-    $('fleet-roster-count').textContent = `${chosen.toLocaleString()} of ${rows.length.toLocaleString()} selected`;
+  function updateCapacity() {
+    const activeSeats = vehicles.querySelectorAll('.fleet-list-row:has(input:checked) input[data-value]');
+    const seats = Array.from(activeSeats).reduce((total, field) => total + Math.max(0, field.valueAsNumber || 0), 0);
+    const riders = Array.from(roster.values()).filter(rider => rider.selected).length;
+    $('fleet-roster-count').textContent = riders.toLocaleString();
+    $('fleet-seat-count').textContent = seats.toLocaleString();
+    const difference = seats - riders;
+    const count = Math.abs(difference).toLocaleString();
+    const unit = Math.abs(difference) === 1 ? 'seat' : 'seats';
+    let note = 'Selected capacity matches employee demand';
+    if (difference < 0) note = count + ' more ' + unit + ' needed to seat every selected employee';
+    if (difference > 0) note = count + ' ' + unit + ' beyond selected employee demand';
+    if (!riders) note = 'No employees selected for this office';
+    $('fleet-seat-note').textContent = note;
+    onSelectionChange();
   }
 
-  function filterRoster() {
-    const query = $('fleet-roster-search').value.trim().toLowerCase();
-    for (const row of rosterRows()) row.hidden = Boolean(query) && !row.textContent.toLowerCase().includes(query);
+  // Bring an invalid override into view when a collapsed section contains the error.
+  form.addEventListener('invalid', event => {
+    const section = event.target.closest('details');
+    if (section) section.open = true;
+  }, true);
+
+  function planControls(emp) {
+    const rider = roster.get(emp.userId);
+    if (!rider) return 'Unavailable';
+    if (rider.officeId && !matchesDestination(rider)) return 'Assigned to another office';
+    const group = el('div', null, 'plan-rider');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = rider.selected;
+    check.setAttribute('aria-label', 'Include ' + emp.name + ' in plan');
+    const deadline = document.createElement('input');
+    deadline.type = 'time';
+    deadline.disabled = !check.checked;
+    deadline.value = rider.deadline;
+    deadline.max = $('fleet-arrival').value;
+    deadline.setAttribute('aria-label', 'Arrival deadline for ' + emp.name);
+    check.onchange = () => {
+      rider.selected = check.checked;
+      deadline.disabled = !check.checked;
+      updateCapacity();
+      clearPreview();
+    };
+    deadline.oninput = () => { rider.deadline = deadline.value; clearPreview(); };
+    const include = el('label');
+    include.append(check, 'Include');
+    const arrival = el('label');
+    arrival.append('Arrive by', deadline);
+    group.append(include, arrival);
+    return group;
   }
 
-  function selectShown(checked) {
-    const changed = rosterRows().filter(row => !row.hidden).map(row => row.querySelector('[type=checkbox]'))
-      .filter(check => check.checked !== checked);
-    for (const check of changed) {
-      check.checked = checked;
-      check.closest('.fleet-list-row').querySelector('[data-value]').disabled = !checked;
-    }
-    // One input event invalidates any preview, exactly as a single click would.
-    if (changed.length) changed[0].dispatchEvent(new Event('input', { bubbles: true }));
-    updateRosterCount();
+  let companyCampusIds = [];
+  function matchesDestination(rider) {
+    const office = companyCampusIds.includes(rider.officeId) ? 'company' : rider.officeId || 'company';
+    return String(office) === $('fleet-destination').value;
   }
 
-  // A plan serves one office: choosing the destination selects that office's employees.
-  // Employees without an office follow the company default destination.
-  function selectOfficeRiders() {
-    const rows = rosterRows();
-    if (!rows.some(row => row.dataset.office)) return; // no offices assigned yet; keep the selection
-    const destination = $('fleet-destination').value;
-    const office = destination === 'company' ? '' : destination;
-    for (const row of rows) {
-      const check = row.querySelector('[type=checkbox]');
-      check.checked = row.dataset.office === office;
-      row.querySelector('[data-value]').disabled = !check.checked;
-    }
-    updateRosterCount();
-  }
-
-  $('fleet-destination').addEventListener('change', selectOfficeRiders);
-  $('fleet-roster-search').addEventListener('input', filterRoster);
-  $('fleet-roster-all').addEventListener('click', () => selectShown(true));
-  $('fleet-roster-none').addEventListener('click', () => selectShown(false));
-  roster.addEventListener('change', updateRosterCount);
+  $('fleet-destination').addEventListener('change', () => {
+    for (const rider of roster.values()) rider.selected = matchesDestination(rider);
+    updateCapacity();
+    clearPreview();
+    onRosterChange();
+  });
 
   // Reload active employees, shuttles, and offices and rebuild planner controls when changed.
   async function refreshInputs() {
@@ -145,13 +159,12 @@ export function initFleetPlanner({ api, el, onPublished }) {
       if (JSON.stringify(data) === inputSnapshot) return;
       inputSnapshot = JSON.stringify(data);
       clearPreview();
-      employees = new Map(data.employees.map(employee => [employee.id, employee.name]));
-      officeNames = new Map(data.destinations.map(office => [office.id, office.name]));
-      const firstLoad = !roster.querySelector('.fleet-list-row');
-      rosterList(roster, data.employees, false);
-      filterRoster();
-      updateRosterCount();
-      rosterList(vehicles, data.shuttles, true);
+      const previousRoster = roster;
+      roster = new Map(data.employees.map(emp => [emp.id, {
+        ...emp, selected: true, deadline: previousRoster.get(emp.id)?.deadline || '',
+      }]));
+      companyCampusIds = data.company?.campusIds || [];
+      renderVehicles(data.shuttles);
       const placeholder = new Option(data.shuttles.length ? 'Select a count' : 'No active shuttles', '');
       placeholder.disabled = true;
       shuttleCount.replaceChildren(placeholder);
@@ -162,9 +175,17 @@ export function initFleetPlanner({ api, el, onPublished }) {
       const previous = dest.value;
       dest.replaceChildren();
       if (data.company) dest.add(new Option(data.company.name, 'company'));
-      for (const loc of data.destinations) dest.add(new Option(loc.name, String(loc.id)));
+      for (const office of data.destinations) {
+        if (!companyCampusIds.includes(office.id)) dest.add(new Option(office.name, String(office.id)));
+      }
       if ([...dest.options].some(option => option.value === previous)) dest.value = previous;
-      if (firstLoad) selectOfficeRiders();
+      for (const rider of roster.values()) {
+        const saved = previousRoster.get(rider.id);
+        rider.selected = saved && saved.officeId === rider.officeId && dest.value === previous
+          ? saved.selected : matchesDestination(rider);
+      }
+      updateCapacity();
+      onRosterChange();
       const ready = data.employees.length && data.shuttles.length && dest.options.length;
       $('fleet-preview').disabled = !ready;
       status.textContent = ready ? '' : 'Select an office with coordinates and add at least one employee and shuttle.';
@@ -184,12 +205,10 @@ export function initFleetPlanner({ api, el, onPublished }) {
       earliestPickup: $('fleet-earliest').value, arriveBy: $('fleet-arrival').value,
       maxWalkMinutes: Number($('fleet-walk').value),
     };
-    for (const row of $('fleet-roster').querySelectorAll('.fleet-list-row')) {
-      if (!row.querySelector('[type=checkbox]').checked) continue;
-      const id = Number(row.dataset.id);
-      data.employeeIds.push(id);
-      const time = row.querySelector('[data-value]').value;
-      if (time) data.arrivalOverrides[id] = time;
+    for (const rider of roster.values()) {
+      if (!rider.selected) continue;
+      data.employeeIds.push(rider.id);
+      if (rider.deadline) data.arrivalOverrides[rider.id] = rider.deadline;
     }
     for (const row of $('fleet-vehicles').querySelectorAll('.fleet-list-row')) {
       if (!row.querySelector('[type=checkbox]').checked) continue;
@@ -248,7 +267,7 @@ export function initFleetPlanner({ api, el, onPublished }) {
     for (const route of plan.routes) {
       const list = el('ol');
       for (const stop of route.stops) {
-        const names = stop.riderIds.map(id => employees.get(id) || 'Employee ' + id);
+        const names = stop.riderIds.map(id => roster.get(id)?.name || 'Employee ' + id);
         list.append(el('li', stop.departure + ' · ' + stop.name + ' — ' + names.join(', ')));
       }
       list.append(el('li', route.arrival + ' · ' + destination));
@@ -279,8 +298,8 @@ export function initFleetPlanner({ api, el, onPublished }) {
     ));
     demandList('Missing home coordinates', data.demand.missingCoordinates.map(rider => rider.name));
     $('fleet-estimates').textContent = 'Estimated travel times to ' + data.destination.name +
-      '. We use 1.25 × straight-line distance, 4.5 km/h for walking and 38 km/h for driving. ' +
-      'Travel times exclude live traffic.';
+      '. We use 1.25 × straight-line distance, 2.8 mph for walking and 23.6 mph for driving. ' +
+      'Existing trips reserve their shuttles. Travel times exclude live traffic.';
     for (const plan of data.plans) $('fleet-options').append(renderOption(plan, request, data.destination.name));
     results.hidden = false;
     status.textContent = data.plans.some(plan => plan.metrics.served)
@@ -298,10 +317,6 @@ export function initFleetPlanner({ api, el, onPublished }) {
   }
 
   form.addEventListener('input', event => {
-    if (event.target.id === 'fleet-roster-search') return; // filtering does not change the plan
-    if (event.target === $('fleet-arrival')) {
-      for (const field of $('fleet-roster').querySelectorAll('[type=time]')) field.max = event.target.value;
-    }
     if (!results.hidden) {
       clearPreview();
       status.textContent = 'Inputs changed. Compare plans again.';
@@ -347,5 +362,5 @@ export function initFleetPlanner({ api, el, onPublished }) {
     }
   });
 
-  return { refreshInputs };
+  return { refreshInputs, planControls, get companyCampusIds() { return companyCampusIds; } };
 }

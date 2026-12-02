@@ -81,7 +81,8 @@ def create_app(config=None):
         user = getattr(g, "user", None)
         if user is None:
             return render_template("splash.html")
-        # Admins do not ride; their home is the operations portal.
+        if user.role == "DRIVER":
+            return redirect(url_for("home"))
         if user.role == "ADMIN":
             return redirect(url_for("admin.admin_portal"))
         return render_template("dashboard.html")

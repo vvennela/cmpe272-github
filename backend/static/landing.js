@@ -56,10 +56,6 @@
     }
   }
 
-  function distance(meters) {
-    return meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(1) + ' km';
-  }
-
   function minutes(time) {
     const [hours, mins, seconds = 0] = time.split(':').map(Number);
     return hours * 60 + mins + seconds / 60;
@@ -101,7 +97,7 @@
     const route = response.routes[0];
     const duration = /^([0-9]+(?:\.[0-9]+)?)s$/.exec(route?.duration || '');
     if (!duration || !Number.isFinite(route.distanceMeters)) return null;
-    return Math.max(1, Math.ceil(Number(duration[1]) / 60)) + ' min · ' + distance(route.distanceMeters);
+    return Math.max(1, Math.ceil(Number(duration[1]) / 60)) + ' min · ' + formatMiles(route.distanceMeters);
   }
 
   async function showMatch(match) {
@@ -112,7 +108,7 @@
     byId('hub-name').textContent = match.hub.name;
     byId('hub-address').textContent = match.hub.address;
     byId('walk-label').textContent = match.origin ? 'Distance to hub' : 'Starting point';
-    byId('walk').textContent = match.origin ? distance(match.distanceKm * 1000) + ' straight line' : 'At selected hub';
+    byId('walk').textContent = match.origin ? formatMiles(match.distanceKm * 1000) + ' straight line' : 'At selected hub';
     byId('time-label').textContent = 'Next scheduled departure';
     byId('time').textContent = timetable.next ? scheduledTime(timetable.next.time)
       : !network ? 'Schedule unavailable' : timetable.hasService ? 'No later times today' : 'No scheduled service';

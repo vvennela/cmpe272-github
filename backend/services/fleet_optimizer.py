@@ -2,7 +2,7 @@
 from functools import cache
 from itertools import pairwise
 
-from backend.services.geo import distance_km
+from backend.services.geo import distance_km, is_preferred_pickup
 from backend.services.integrations.transit_adapter import estimate_segment
 
 
@@ -81,7 +81,9 @@ class FleetOptimizer:
             if home is None:
                 missing.append(person)
                 continue
-            ranked = sorted(self.hubs, key=lambda h: (distance_km(home, self.hubs[h]["position"]), h))
+            distances = {h: distance_km(home, row["position"]) for h, row in self.hubs.items()}
+            preferred = [h for h, km in distances.items() if is_preferred_pickup(self.hubs[h]["name"], km)]
+            ranked = sorted(preferred or self.hubs, key=lambda h: (distances[h], h))
             nearest = ranked[0] if ranked else None
             if nearest is not None:
                 groups[nearest]["count"] += 1

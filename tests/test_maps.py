@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from backend.app import create_app
 from backend.database import db
-from backend.models import User
+from backend.models import Employee, User
 
 
 class MapEndpointsTest(unittest.TestCase):
@@ -57,7 +57,7 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(body["destination"]["location"]["latLng"], {"latitude": 37, "longitude": -122})
         self.assertEqual(body["travelMode"], "TRANSIT")
         self.assertEqual(body["languageCode"], "en-US")
-        self.assertEqual(body["units"], "METRIC")
+        self.assertEqual(body["units"], "IMPERIAL")
         self.assertNotIn("routingPreference", body)
         self.assertEqual(kwargs["headers"]["X-Goog-Api-Key"], "test-only")
         self.assertIn("routes.legs.steps.transitDetails", kwargs["headers"]["X-Goog-FieldMask"])
@@ -106,6 +106,14 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/map/hubs/1/nearby?category=invalid").status_code, 400)
         self.assertEqual(self.client.get("/api/map/routes/7/eta").status_code, 404)
         self.https.assert_not_called()
+
+    def test_sunnyvale_transit_center_has_a_one_mile_pickup_area(self):
+        with self.app.app_context(), db.engine.begin() as connection:
+            connection.execute(text("UPDATE pickup_locations SET name='Sunnyvale Transit Center' WHERE id=1"))
+            connection.execute(text("UPDATE pickup_locations SET latitude=37.014, longitude=-122 WHERE id=2"))
+        for latitude, expected in [(37.014, "1"), (37.015, "2")]:
+            response = self.client.post("/api/map/hubs/nearest", json={"lat": latitude, "lng": -122})
+            self.assertEqual(response.json["hub"]["id"], expected)
 
     def test_nearest_hub_by_address(self):
         self.connection.getresponse.return_value = self.response({
@@ -304,6 +312,9 @@ class MapEndpointsTest(unittest.TestCase):
         self.assertEqual(self.client.post("/api/map/hubs/999/directions", json={"origin": "X"}).status_code, 404)
 
     def test_dashboard_exposes_only_separate_browser_key(self):
+        with self.app.app_context(), db.engine.begin() as connection:
+            Employee.__table__.create(connection)
+            connection.execute(text("INSERT INTO employees (user_id, pickup_location_id, shuttle_route_id) VALUES (1,1,4)"))
         self.app.config.update(
             SECRET_KEY="test-only-secret",
             GOOGLE_MAPS_API_KEY="private-server-key",
@@ -319,6 +330,8 @@ class MapEndpointsTest(unittest.TestCase):
             session["user_id"] = 1
 
         html = self.client.get("/").data
+        self.assertIn(b'data-rider-route="4"', html)
+        self.assertIn(b'data-rider-hub="1"', html)
         self.assertIn(b'public-browser-key', html)
         self.assertNotIn(b'private-server-key', html)
         self.assertIn(b'id="workspace"', html)

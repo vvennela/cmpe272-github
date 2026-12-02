@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import re
 import unittest
 from unittest.mock import patch
@@ -55,6 +56,15 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
         self.assertEqual(self.client.get("/admin").status_code, 403)
         self.assertEqual(self.client.get("/api/admin/monitoring").status_code, 403)
         self.assertEqual(self.client.post("/api/admin/employees", json={}).status_code, 403)
+
+    def test_utilization_is_admin_only_and_rejects_generated_data(self):
+        path = "/api/admin/analytics/utilization?source=sample"
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.login_as("eva@example.com", "Employee long passphrase!")
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.login_as("admin@example.com", "Admin long passphrase!")
+        self.app.config.update(DEMO_ACCESS=True)
+        self.assertEqual(self.client.get(path).status_code, 400)
 
     def test_only_admin_can_view_employee_map_points(self):
         path = "/api/admin/employee-locations"
@@ -360,9 +370,13 @@ class AdminAndEmployeeApiTest(unittest.TestCase):
             "address": "1 Yard", "password": "short",
         }, headers=headers).status_code, 400)
 
-        # New driver can log in and open /driver/tracking, but not /admin.
+        # Driver credentials open the ordinary home page and cannot access administration.
         self.login_as("morgan.driver@example.com", "Driver strong passphrase!")
-        self.assertEqual(self.client.get("/driver/tracking").status_code, 200)
+        self.assertEqual(self.client.get("/driver/tracking").status_code, 404)
+        home = self.client.get("/", follow_redirects=True)
+        self.assertEqual(home.request.path, "/home")
+        self.assertIn(b"Log out", home.data)
+        self.assertNotIn(b"Open dashboard", home.data)
         self.assertEqual(self.client.get("/admin").status_code, 403)
 
         # Assigning a route blocks deleting or deactivating the driver until unassigned.
@@ -549,14 +563,14 @@ class AssignmentInvariantTest(unittest.TestCase):
 
 
 class GpsReportTest(unittest.TestCase):
-    """Route GPS reports and the demo-only simulator that fills them."""
+    """Read-only route reports and fleet statistics."""
 
     setUp = AdminAndEmployeeApiTest.setUp
     cleanup = AdminAndEmployeeApiTest.cleanup
     login_as = AdminAndEmployeeApiTest.login_as
     network = AssignmentInvariantTest.network
 
-    def test_report_before_and_after_simulated_gps(self):
+    def test_report_before_and_after_driver_gps(self):
         headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
         _, hub_b, _, route = self.network(headers)
         self.client.patch(f"/api/admin/routes/{route['id']}", json={"stops": [{"pickupLocationId": hub_b["id"]}]},
@@ -566,12 +580,19 @@ class GpsReportTest(unittest.TestCase):
         self.assertEqual(report.json["status"], "not_reporting")
         self.assertEqual([stop["state"] for stop in report.json["stops"]], ["upcoming", "upcoming"])
 
-        # The simulator is demo-only.
-        self.assertEqual(self.client.post("/api/admin/demo/gps", headers=headers).status_code, 404)
         self.app.config["DEMO_ACCESS"] = True
-        simulated = self.client.post("/api/admin/demo/gps", headers=headers)
-        self.assertEqual(simulated.status_code, 200)
-        self.assertEqual(simulated.json["routes"], 1)
+        snapshot = self.client.get("/api/admin/monitoring").json["routes"][0]
+        self.assertEqual(snapshot["gps"], {"status": "not_reporting", "reportedAt": None})
+        self.assertEqual(self.client.get(f"/api/admin/routes/{route['id']}/report").json["status"], "not_reporting")
+        self.assertEqual(self.client.post("/api/admin/demo/gps", headers=headers).status_code, 404)
+        stamp = datetime.now(timezone.utc).isoformat()
+        url = f"/api/admin/shuttles/{route['shuttleId']}/position"
+        trip = {"routeId": route["id"], "tripStartedAt": stamp}
+        for payload in [{"action": "start"}, {"action": "fix", "observedAt": stamp,
+                                              "latitude": 37.4, "longitude": -122.0}]:
+            result = self.client.post(url, json={**trip, **payload}, headers=headers)
+            self.assertEqual(result.status_code, 200, result.json)
+        self.assertEqual(self.client.get("/api/admin/monitoring").json["routes"][0]["gps"]["status"], "live")
 
         report = self.client.get(f"/api/admin/routes/{route['id']}/report").json
         self.assertEqual(report["status"], "live")
@@ -580,10 +601,25 @@ class GpsReportTest(unittest.TestCase):
         self.assertEqual([stop["state"] for stop in report["stops"]], ["reached", "next"])
         self.assertEqual(self.client.get("/api/admin/routes/999/report").status_code, 404)
 
+    def test_analytics_requires_admin_and_returns_only_map_and_assignment_fields(self):
+        url = "/api/admin/analytics"
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.login_as("eva@example.com", "Employee long passphrase!")
+        self.assertEqual(self.client.get(url).status_code, 403)
+        headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}
+        hub, _, _, route = self.network(headers)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        data = response.json
+        self.assertIn(hub["id"], [h["id"] for h in data["locations"]])
+        self.assertEqual(data["routes"][0]["id"], route["id"])
+        self.assertEqual(data["routes"][0]["gps"]["status"], "not_reporting")
+        self.assertEqual(set(data["workers"][0]), {"latitude", "longitude", "pickupLocationId", "shuttleRouteId"})
+
     def test_report_requires_admin(self):
         self.login_as("eva@example.com", "Employee long passphrase!")
         self.assertEqual(self.client.get("/api/admin/routes/1/report").status_code, 403)
-        self.assertEqual(self.client.post("/api/admin/demo/gps").status_code, 403)
 
     def test_place_search_answers_from_saved_locations_first(self):
         headers = {"X-CSRF-Token": self.login_as("admin@example.com", "Admin long passphrase!")}

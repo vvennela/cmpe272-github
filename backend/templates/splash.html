@@ -19,11 +19,15 @@
           <a class="entrance-action entrance-action-secondary" href="{{ url_for('auth.login', portal='admin') }}">Admin sign in</a>
         </nav>
         {% endif %}
-        {% if demo_enabled %}
-        {# Demo builds: open the rider view; the dashboard's "Viewing as" control switches roles. #}
-        <a class="entrance-action {{ 'entrance-action-primary' if current_user else 'entrance-action-secondary' }}" href="{{ url_for('demo.start') }}">Open dashboard</a>
+        {% if current_user and current_user.role == 'DRIVER' %}
+        <form method="post" action="{{ url_for('auth.logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="entrance-action entrance-action-secondary">Log out</button>
+        </form>
         {% elif current_user %}
         <a class="entrance-action entrance-action-primary" href="{{ url_for('dashboard') }}">Open dashboard</a>
+        {% elif demo_enabled %}
+        <a class="entrance-action entrance-action-secondary" href="{{ url_for('demo.start') }}">Open dashboard</a>
         {% endif %}
       </div>
     </header>

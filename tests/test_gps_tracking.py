@@ -195,8 +195,7 @@ class DriverGPSTest(unittest.TestCase):
 
     def test_permissions_and_timestamp_validation(self):
         page = self.client.get("/driver/tracking")
-        self.assertEqual(page.status_code, 200)
-        self.assertNotIn(b"Unassigned route", page.data)
+        self.assertEqual(page.status_code, 404)
         self.assertEqual(self.post(action="start", routeId=self.other).status_code, 403)
         path = f"/api/admin/shuttles/{self.shuttle}/position"
         self.assertEqual(self.client.post(path, json={"action": "start"}).status_code, 403)
@@ -209,7 +208,7 @@ class DriverGPSTest(unittest.TestCase):
                                           headers={"X-CSRF-Token": "fixture"}).status_code, 409)
         self.sign_in(self.rider)
         self.assertEqual(self.post(action="start").status_code, 403)
-        self.assertEqual(self.client.get("/driver/tracking").status_code, 403)
+        self.assertEqual(self.client.get("/driver/tracking").status_code, 404)
 
     @unittest.skipUnless(os.getenv("FLEET_TEST_DATABASE_URL"), "Requires PostgreSQL transaction locks")
     def test_trip_start_excludes_admin_edits_until_commit(self):

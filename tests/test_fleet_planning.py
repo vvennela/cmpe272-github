@@ -80,6 +80,29 @@ class FleetPlanningIntegrationTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.json)
         return response.json
 
+    def test_default_headquarters_and_registered_office_share_a_planning_roster(self):
+        with self.app.app_context():
+            hq = PickupLocation(name="Office", type="COMPANY", address="Office Ave", latitude=37.32, longitude=-122)
+            db.session.add(hq)
+            db.session.flush()
+            hq_id = hq.id
+            employee = db.session.scalar(db.select(Employee).where(Employee.user_id == self.ids["West rider"]))
+            employee.office_location_id = hq_id
+            db.session.commit()
+        data = self.client().get("/api/admin/fleet-plans/inputs").json
+        self.assertEqual(data["company"]["campusIds"], [hq_id])
+        payload = {**self.payload, "destinationId": None}
+        response = self.post("preview", payload)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["destination"]["name"], "Office")
+        self.assertEqual(self.post("preview", self.payload).status_code, 400)
+        with self.app.app_context():
+            employee = db.session.scalar(db.select(Employee).where(Employee.user_id == self.ids["West rider"]))
+            employee.office_location_id = self.campus
+            db.session.commit()
+        self.assertEqual(self.post("preview", payload).status_code, 400)
+        self.assertEqual(self.post("preview", self.payload).status_code, 200)
+
     def count(self, model):
         with self.app.app_context():
             return db.session.scalar(db.select(func.count()).select_from(model))
@@ -109,6 +132,19 @@ class FleetPlanningIntegrationTest(unittest.TestCase):
             self.assertEqual(set(riders) | {r["id"] for r in plan["unassigned"]}, set(self.payload["employeeIds"]))
             self.assertEqual(metrics["driveMinutes"], sum(t["driveMinutes"] for t in plan["routes"]))
             self.assertEqual(metrics["vehicles"], len(plan["routes"]))
+
+    def test_local_sunnyvale_rider_is_assigned_to_transit_center(self):
+        with self.app.app_context():
+            west = db.session.get(PickupLocation, self.west)
+            west.name = "Sunnyvale Transit Center"
+            west.longitude = -122.035
+            db.session.add(PickupLocation(name="Nearer local stop", type="BUS_STOP", address="West",
+                                          latitude=37.38, longitude=-122.04))
+            db.session.commit()
+        for plan in self.preview()["plans"]:
+            pickup = next(stop for trip in plan["routes"] for stop in trip["stops"]
+                          if self.ids["West rider"] in stop["riderIds"])
+            self.assertEqual(pickup["hubId"], self.west)
 
     def test_concurrent_publish_replay_and_roster_scope(self):
         compact = self.preview()["plans"][0]

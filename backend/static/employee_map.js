@@ -35,17 +35,25 @@ class EmployeeMapLayer {
     const context = this.canvas.getContext('2d');
     if (!context) return;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const selected = this.selectedHub;
+    if (selected == null) {
+      this.paintPoints(context, projection, this.points, width, height, 0.9);
+    } else {
+      this.paintPoints(context, projection, this.points.filter(p => p.hubId === selected), width, height, 1);
+    }
+  }
+
+  paintPoints(context, projection, points, width, height, opacity) {
     context.beginPath();
-    for (const point of this.points) {
+    for (const point of points) {
       const pixel = projection.fromLatLngToContainerPixel(new google.maps.LatLng(point.lat, point.lng));
       if (pixel.x < -4 || pixel.y < -4 || pixel.x > width + 4 || pixel.y > height + 4) continue;
       context.moveTo(pixel.x + 3.5, pixel.y);
       context.arc(pixel.x, pixel.y, 3.5, 0, Math.PI * 2);
     }
-    context.globalAlpha = 0.9;
+    context.globalAlpha = opacity;
     context.fillStyle = this.color;
     context.fill();
-    context.globalAlpha = 1;
     context.lineWidth = 1;
     context.strokeStyle = '#fff';
     context.stroke();

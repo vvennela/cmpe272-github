@@ -9,6 +9,15 @@ def distance_km(origin, target):
     return 12742 * asin(sqrt(min(1, h)))
 
 
+def is_preferred_pickup(name, distance):
+    """Sunnyvale Transit Center serves homes within a one-mile radius."""
+    return name.strip().casefold() == "sunnyvale transit center" and distance <= 1.609344
+
+
+def pickup_rank(name, distance):
+    return (not is_preferred_pickup(name, distance), distance)
+
+
 def parse_lat_lng(lat_raw, lng_raw, *, required=True):
     """Validate latitude and longitude inputs and return floats or (None, None)."""
     lat_empty = lat_raw is None or (isinstance(lat_raw, str) and not lat_raw.strip())

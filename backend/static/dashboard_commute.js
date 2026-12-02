@@ -2,10 +2,9 @@
   'use strict';
 
   const ctx = window.ShuttleScopeDashboard;
-  const { $, text, number, time, request, mapState } = ctx;
+  const { $, text, time, request } = ctx;
 
-  // Authenticated employee profile, home address, and multimodal commute planner.
-  function initCommutePlanner() {
+  function initRiderProfile() {
     const commutePanel = $('commute-panel');
     if (!commutePanel || commutePanel.dataset.authenticated !== 'true') return;
 
@@ -32,7 +31,7 @@
       if (nearestBox) {
         nearestBox.replaceChildren();
         if (nearest) {
-          nearestBox.append(text('p', `${nearest.name} · ${number.format(nearest.distanceKm)} km from home`));
+          nearestBox.append(text('p', `${nearest.name} · ${formatMiles(nearest.distanceKm * 1000)} from home`));
           if (nearest.routes?.length) {
             const first = nearest.routes[0];
             nearestBox.append(text('p', `Next shuttle ${first.departureTime}–${first.arrivalTime} · ${first.availableSeats} seats open`, 'muted'));
@@ -48,7 +47,7 @@
           nearestBox.append(text('p', 'Save your home address to see it.', 'muted'));
         }
       }
-      if (nearest && $('nearest-hub-card')?.hidden) ctx.showNearestHub('Nearest to your home', nearest.id, nearest.distanceKm);
+      if (nearest && $('nearest-hub-card')?.hidden) ctx.showNearestHub('Pickup near your home', nearest.id, nearest.distanceKm);
 
       const assignBox = $('employee-assignment');
       assignBox.replaceChildren();
@@ -78,7 +77,7 @@
         nearbyBox.append(text('h4', 'Nearby configured pickup hubs'));
         profile.nearbyHubs.slice(0, 4).forEach((hub) => {
           const card = text('article', '', 'admin-card');
-          const distLabel = hub.distanceKm !== null ? `${number.format(hub.distanceKm)} km away` : 'Save coordinates to compute distance';
+          const distLabel = hub.distanceKm !== null ? `${formatMiles(hub.distanceKm * 1000)} away` : 'Save coordinates to compute distance';
           card.append(text('strong', `${hub.name} · ${distLabel}`), text('p', hub.address, 'muted'));
           if (hub.routes?.length) {
             const first = hub.routes[0];
@@ -94,100 +93,6 @@
           nearbyBox.append(card);
         });
       }
-    }
-
-    // Render ranked multimodal commute itinerary cards with leg breakdowns and map highlight controls.
-    function renderItineraries(result) {
-      const container = $('commute-results');
-      container.replaceChildren();
-      if (result.limitations?.length) {
-        result.limitations.forEach((msg) => container.append(text('p', msg, 'directions-warning')));
-      }
-      if (!result.itineraries?.length) {
-        container.append(text('p', 'No feasible itineraries matched your request.', 'empty'));
-        return;
-      }
-      if (result.serviceDate) container.append(text('p', `Travel date ${result.serviceDate} · Pacific time`, 'muted'));
-
-      result.itineraries.forEach((it) => {
-        const card = text('article', '', 'admin-card');
-        card.append(
-          text('strong', `#${it.rank} · ${it.scenario}`),
-          text(
-            'p',
-            `${it.departureTime || '--:--'} → ${it.arrivalTime || '--:--'} · ${it.totalDurationMinutes} min total · ${it.transferCount} transfers · ${number.format(it.walkingDistanceMeters / 1000)} km walk`,
-            'route-count',
-          ),
-        );
-        if (it.warnings?.length) {
-          it.warnings.forEach((w) => card.append(text('p', w, 'muted')));
-        }
-
-        const totalMins = Math.max(1, it.legs.reduce((sum, leg) => sum + (Number(leg.durationMinutes) || 0), 0));
-        const gantt = text('div', '', 'commute-gantt');
-        gantt.setAttribute('aria-hidden', 'true');
-        it.legs.forEach((leg) => {
-          const mins = Math.max(1, Number(leg.durationMinutes) || 0);
-          const cls = leg.mode === 'SHUTTLE' ? 'leg-shuttle' : leg.mode === 'BART' ? 'leg-bart' : leg.mode === 'BUS' ? 'leg-bus' : '';
-          const seg = text('span', `${leg.mode} ${mins}m`, `commute-gantt-leg ${cls}`.trim());
-          seg.style.flex = `${Math.max(1, mins)} 1 ${Math.max(54, Math.round((mins / totalMins) * 260))}px`;
-          gantt.append(seg);
-        });
-        card.append(gantt);
-        const legsList = text('ol', '', 'stops');
-        it.legs.forEach((leg) => {
-          const provider = {
-            bart_api: 'BART timetable',
-            google_transit_schedule: 'Google transit timetable',
-            shuttle_schedule: leg.isScheduled ? 'Company shuttle timetable' : 'Estimated shuttle stop time',
-            google_routes: 'Google route estimate',
-            bart_estimated: 'Estimated BART times',
-            distance_estimate: 'Distance-based estimate',
-          }[leg.source] || (leg.timeKind === 'scheduled' ? 'Scheduled' : 'Estimated');
-          const clock = (instant, fallback) => (
-            instant && instant.slice(0, 10) !== result.serviceDate ? `${instant.slice(0, 10)} ${fallback}` : fallback || '--'
-          );
-          const item = text(
-            'li',
-            `${leg.mode}: ${leg.origin.name} → ${leg.destination.name} (${clock(leg.departureAt, leg.departureTime)}–${clock(leg.arrivalAt, leg.arrivalTime)}, ${leg.durationMinutes} min, ${provider})`,
-          );
-          if (leg.availableSeats !== null && leg.availableSeats !== undefined) {
-            item.append(text('span', ` · ${leg.availableSeats} seats open`, 'muted'));
-          }
-          if (leg.instructions?.length) {
-            const details = document.createElement('details');
-            details.append(text('summary', 'Directions and transfers'));
-            const steps = text('ol', '');
-            leg.instructions.forEach((instruction) => steps.append(text('li', instruction)));
-            details.append(steps);
-            item.append(details);
-          }
-          legsList.append(item);
-        });
-        card.append(legsList);
-
-        const mapBtn = text('button', 'Preview stops on network map', 'button secondary compact');
-        mapBtn.type = 'button';
-        mapBtn.addEventListener('click', async () => {
-          const points = it.legs.flatMap((leg) => [leg.origin, leg.destination])
-            .filter((point) => Number.isFinite(point?.lat) && Number.isFinite(point?.lng))
-            .map(({ lat, lng }) => ({ lat, lng }));
-          if (points.length < 2) return;
-          if (!await ctx.initMap()) {
-            mapBtn.textContent = 'Map unavailable — stop details are listed above';
-            return;
-          }
-          mapState.itineraryPath = points;
-          ctx.renderMap();
-          ctx.fitPoints(points);
-          $('map-status').textContent = 'Commute preview connects stops only; it does not show the traveled route.';
-          window.ShuttleScopeTabs?.reveal($('map-heading'));
-          $('map-heading').scrollIntoView({ behavior: 'auto', block: 'start' });
-          $('map-heading').focus({ preventScroll: true });
-        });
-        card.append(mapBtn);
-        container.append(card);
-      });
     }
 
     request('/api/employee/profile').then(renderEmployeeState).catch((err) => {
@@ -314,30 +219,7 @@
       });
     }
 
-    $('commute-plan-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const modes = [...document.querySelectorAll('input[name="commuteMode"]:checked')].map((el) => el.value);
-      $('commute-plan-status').textContent = 'Planning multimodal routes…';
-      try {
-        const result = await request('/api/commute/plan', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
-          body: JSON.stringify({
-            timeMode: $('commute-time-mode').value,
-            targetTime: $('commute-target-time').value,
-            serviceDate: $('commute-service-date').value || undefined,
-            preference: $('commute-preference').value,
-            modes,
-          }),
-        }, 30000);
-        renderItineraries(result);
-        $('commute-plan-status').textContent = `${result.itineraries.length} feasible option(s) found.`;
-      } catch (err) {
-        $('commute-results').replaceChildren();
-        $('commute-plan-status').textContent = err.message;
-      }
-    });
   }
 
-  ctx.initCommutePlanner = initCommutePlanner;
+  ctx.initRiderProfile = initRiderProfile;
 })();

@@ -12,14 +12,20 @@ To run the fleet acceptance suite, install `backend/requirements.txt` and Python
 
 ## Shuttle tracking
 
-- An assigned driver opens **Share shuttle GPS**, selects a route and starts sharing from a device on the shuttle. Keep the page open and allow location access. Use HTTPS or localhost. Start at the first pickup and stop sharing at the end of the trip.
+- An authenticated vehicle feed sends trip starts, timestamped position fixes, and trip stops to `POST /api/admin/shuttles/<id>/position`. A driver account can report an assigned run. The class demo advances its rider’s shuttle automatically.
 - Riders select a pickup hub to see its shuttle arrivals. The map checks positions every 10 seconds. A fix is stale after two minutes. A stale or unavailable fix has no arrival estimate.
 - Arrival estimates include the remaining scheduled stops, boarding time and scheduled departure holds. If Google Routes is unavailable, the dashboard labels the distance estimate.
 - Run `python tests/test_shuttle_tracking_browser.py` with the PostgreSQL and Chromium setup below. Set `TRACKING_DEPLOY_BASE_URL` to also check a running deployment with an active route.
 
 ## Database setup
 
-Fresh databases use `database/schema.sql`, which already includes every schema change from the migrations. Existing databases apply each file in `database/migrations/` in numeric order (`001` through `007`); every migration is idempotent, so re-running one is safe. The deploy start script refuses to serve a database that is missing migrations `004`–`006`. `007_hub_parking_bike_info.sql` only fills sample-hub notes and is optional.
+Docker Compose and the deployment start script initialize fresh databases with `database/schema.sql` and `database/migrations/009_shuttle_utilization.sql`. The latter installs the daily seat-history table and its change triggers. When upgrading an existing development Compose database already on migration 008, run the following command once from the repository root. It preserves existing schedules and starts recording with the current assignments.
+
+```sh
+docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < database/migrations/009_shuttle_utilization.sql
+```
+
+For an older database, apply its missing migrations in numeric order first. The production start script checks for the fleet, seat limit, tracking and employee office schema changes and installs 009 when needed.
 
 ## Rider directions checks
 

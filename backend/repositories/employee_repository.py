@@ -36,6 +36,16 @@ def list_employees(*, search=None, include_inactive=True):
     return db.session.execute(stmt.order_by(User.name, User.id)).unique().scalars().all()
 
 
+def coverage_workers():
+    query = (db.select(User.latitude, User.longitude, Employee.pickup_location_id, Employee.shuttle_route_id)
+             .outerjoin(Employee, Employee.user_id == User.id)
+             .where(User.role == "EMPLOYEE", User.is_active.is_(True)).order_by(User.name, User.id))
+    return [{"latitude": float(lat) if lat is not None else None,
+             "longitude": float(lng) if lng is not None else None,
+             "pickupLocationId": hub_id, "shuttleRouteId": route_id}
+            for lat, lng, hub_id, route_id in db.session.execute(query)]
+
+
 def map_locations():
     coordinates = db.select(User.latitude, User.longitude).where(
         User.role == "EMPLOYEE", User.latitude.is_not(None), User.longitude.is_not(None),
